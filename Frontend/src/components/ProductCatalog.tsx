@@ -1,0 +1,262 @@
+import { useEffect, useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import {
+  ArrowRight,
+  Check,
+  Flame,
+  ShoppingBag,
+  SlidersHorizontal,
+} from 'lucide-react'
+import {
+  FEATURED_PACK,
+  GENERATOR_PRICE_INR,
+  PRODUCTS,
+  type FeaturedPack,
+} from '../data/sensistore'
+import { fetchStoreProducts, type PublicStoreProduct } from '../lib/storeProducts'
+
+interface ProductCatalogProps {
+  onSelectFeaturedPack: (pack: FeaturedPack) => void
+  onSelectProduct: (productId: string) => void
+}
+
+export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: ProductCatalogProps) {
+  const [products, setProducts] = useState<PublicStoreProduct[]>([])
+  useEffect(() => { void fetchStoreProducts().then(setProducts).catch(() => undefined) }, [])
+  const offer = (id: string) => products.find((product) => product.id === id)
+  const featuredPrice = offer('brazilian')?.price_inr ?? FEATURED_PACK.priceInr
+  const generatorPrice = offer('generator')?.price_inr ?? GENERATOR_PRICE_INR
+  return (
+    <section
+      id="catalog"
+      aria-labelledby="catalog-heading"
+      className="crimson-grid-bg border-b border-white/10 py-16 sm:py-20"
+    >
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="max-w-2xl">
+          <p className="font-mono-code text-xs font-semibold tracking-widest text-[#ff2e4c] uppercase">
+            Two ways to tune your device
+          </p>
+          <h2
+            id="catalog-heading"
+            className="font-display mt-2 text-2xl font-bold text-white sm:text-4xl"
+          >
+            Brazilian Sensi &amp; Device Guides
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-zinc-300 sm:text-base">
+            Grab the featured{' '}
+            <strong className="font-semibold text-white">
+              ₹{featuredPrice} Brazilian Sensi
+            </strong>{' '}
+            pack covering all Android RAMs and iPhone, or generate custom settings
+            for your exact phone model for{' '}
+            <strong className="font-semibold text-white">
+              ₹{generatorPrice}
+            </strong>
+            .
+          </p>
+        </div>
+
+        {/* 1. BIG FEATURED CARD: Brazilian Sensi — All RAMs (Android & iPhone) — ₹50 */}
+        <article
+          aria-labelledby="featured-pack-heading"
+          className="surface-card surface-card-interactive mt-8 overflow-hidden rounded-3xl border-rose-500/45 shadow-[0_0_50px_rgba(225,29,72,0.14)]"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            {/* Dual-Platform Visual Showcase (Android + iPhone, zero embedded text) */}
+            <div className="relative grid min-h-[240px] grid-cols-2 gap-0.5 border-b border-white/10 bg-[#1a090d] lg:col-span-5 lg:min-h-full lg:border-b-0 lg:border-r">
+              <div className="relative overflow-hidden bg-black">
+                <img
+                  src="/images/thumb-android-8gb.jpg"
+                  alt="Flagship Android smartphone over obsidian hexagonal armor plates lit with crimson rings"
+                  loading="eager"
+                  decoding="async"
+                  className="h-full w-full object-cover object-center"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20"
+                />
+              </div>
+              <div className="relative overflow-hidden bg-black">
+                <img
+                  src="/images/thumb-iphone.jpg"
+                  alt="Minimalist dark titanium iPhone-style device angled on black obsidian glass with crimson edge glow"
+                  loading="eager"
+                  decoding="async"
+                  className="h-full w-full object-cover object-center"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20"
+                />
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-gradient-to-b from-transparent via-[#ff2e4c] to-transparent"
+              />
+            </div>
+
+            {/* Featured Card Copy & Buy Now */}
+            <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-7">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono-code inline-flex items-center gap-1.5 rounded-md bg-[#e11d48] px-3 py-1 text-[11px] font-bold tracking-wider text-white uppercase">
+                    <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                    {FEATURED_PACK.badge}
+                  </span>
+                  <span className="font-mono-code rounded-md border border-rose-500/35 bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-rose-200 uppercase">
+                    {FEATURED_PACK.platformBadge}
+                  </span>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-baseline justify-between gap-4">
+                  <h3
+                    id="featured-pack-heading"
+                    className="font-display text-2xl font-bold text-white sm:text-3xl"
+                  >
+                    {FEATURED_PACK.title}
+                  </h3>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-display text-3xl font-bold text-white sm:text-4xl">
+                      ₹{featuredPrice}
+                    </span>
+                    <span className="font-mono-code text-xs text-zinc-400 uppercase">
+                      ONE-TIME PDF
+                    </span>
+                  </div>
+                </div>
+
+                <p className="mt-1.5 text-xs font-semibold tracking-wide text-[#ff2e4c] uppercase sm:text-sm">
+                  {FEATURED_PACK.subtitle}
+                </p>
+
+                <p className="mt-3 text-sm leading-relaxed text-zinc-300 sm:text-base">
+                  {FEATURED_PACK.description}
+                </p>
+
+                <ul className="mt-5 grid grid-cols-1 gap-2.5 border-t border-white/10 pt-4 text-xs text-zinc-200 sm:grid-cols-2 sm:text-sm">
+                  {FEATURED_PACK.highlights.map((item) => (
+                    <li key={item} className="flex items-center gap-2">
+                      <Check
+                        className="h-4 w-4 shrink-0 text-[#ff2e4c]"
+                        aria-hidden="true"
+                      />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="mt-6 flex flex-col gap-3 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs leading-relaxed text-zinc-400 sm:max-w-xs">
+                  {FEATURED_PACK.calibrationNote}
+                </p>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => onSelectFeaturedPack(FEATURED_PACK)}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#e11d48] px-7 py-3.5 text-sm font-bold text-white shadow-[0_0_28px_rgba(225,29,72,0.4)] transition-colors hover:bg-[#ff2e4c] sm:text-base"
+                >
+                  <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+                  Buy Now — ₹{featuredPrice}
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        {/* 2. GENERATE YOUR DEVICE SENSI CARD -> Links to dedicated /generator page (Pay ₹30 before generate) */}
+        <article
+          aria-labelledby="generator-card-heading"
+          className="surface-card surface-card-interactive mt-6 overflow-hidden rounded-2xl border-white/12"
+        >
+          <div className="grid grid-cols-1 items-center lg:grid-cols-12">
+            <div className="relative aspect-video w-full overflow-hidden border-b border-white/10 bg-black lg:col-span-4 lg:h-full lg:border-b-0 lg:border-r">
+              <img
+                src="/images/thumb-device-generator.jpg"
+                alt="Matte-black smartphone centered on glowing crimson calibration rings and circuit traces"
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+            </div>
+
+            <div className="flex flex-col justify-between gap-5 p-5 sm:p-6 lg:col-span-8 lg:flex-row lg:items-center">
+              <div className="max-w-xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono-code inline-flex items-center gap-1.5 rounded-md border border-rose-500/40 bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-rose-200 uppercase">
+                    <SlidersHorizontal
+                      className="h-3.5 w-3.5 text-[#ff2e4c]"
+                      aria-hidden="true"
+                    />
+                    CUSTOM DEVICE SENSI • ₹{generatorPrice}
+                  </span>
+                  <span className="font-mono-code rounded-md border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] font-medium tracking-wider text-zinc-300 uppercase">
+                    BY PHONE MODEL
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-baseline gap-3">
+                  <h3
+                    id="generator-card-heading"
+                    className="font-display text-xl font-bold text-white sm:text-2xl"
+                  >
+                    Generate Your Device Sensi
+                  </h3>
+                  <span className="font-display text-xl font-bold text-[#ff2e4c]">
+                    ₹{generatorPrice}
+                  </span>
+                </div>
+
+                <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+                  Enter your exact Android or iPhone model on the next page, complete
+                  the ₹{generatorPrice} payment step, and generate a custom
+                  starting sensitivity sheet tuned to your model, RAM, and refresh rate.
+                </p>
+              </div>
+
+              <div className="shrink-0">
+                <Link
+                  to="/generator"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/50 bg-[#17090d] px-5 py-3 text-sm font-bold text-white transition-colors hover:border-[#ff2e4c] hover:bg-[#e11d48] lg:w-auto"
+                >
+                  Pay ₹{generatorPrice} &amp; Generate
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <div className="mt-10">
+          <p className="font-mono-code text-xs font-semibold tracking-widest text-zinc-500 uppercase">More device packs</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {PRODUCTS.map((guide) => {
+              const configured = offer(guide.id)
+              const available = Boolean(configured?.is_available && configured.has_pdf)
+              return (
+                <article key={guide.id} className="surface-card overflow-hidden rounded-2xl">
+                  <img src={guide.imageSrc} alt={guide.imageAlt} loading="lazy" className="aspect-video w-full object-cover" />
+                  <div className="p-4">
+                    <p className="font-mono-code text-[10px] tracking-wider text-rose-300 uppercase">{guide.tierTag}</p>
+                    <h3 className="mt-1 font-display text-lg font-bold text-white">{guide.title}</h3>
+                    <p className="mt-2 min-h-12 text-xs leading-relaxed text-zinc-400">{guide.subtitle}</p>
+                    {available ? (
+                      <button type="button" onClick={() => onSelectProduct(guide.id)} className="mt-4 w-full rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white">
+                        Buy PDF · ₹{configured?.price_inr}
+                      </button>
+                    ) : (
+                      <p className="mt-4 rounded-lg border border-white/10 px-3 py-2 text-center text-xs font-semibold text-zinc-500">Coming Soon</p>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </div>
+
+      </div>
+    </section>
+  )
+}

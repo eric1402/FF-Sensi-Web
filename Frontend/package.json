@@ -1,0 +1,56 @@
+{
+  "name": "sensistore",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "scripts": {
+    "dev": "vite dev --port 3000",
+    "generate-routes": "vite build",
+    "build": "vite build",
+    "storage:upload-pdf": "node --env-file=.env.local scripts/upload-private-pdf.mjs",
+    "verify:neon": "node --env-file=.env.local scripts/verify-neon-services.mjs",
+    "verify:ai": "node --env-file=.env.local scripts/verify-ai-generator.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1190.0",
+    "@neon/config": "^1.14.22",
+    "@neon/env": "^2.1.25",
+    "@neon/realtime": "^0.2.3",
+    "@neondatabase/serverless": "^1.2.2",
+    "@smithy/node-http-handler": "^4.14.2",
+    "@tailwindcss/vite": "^4.1.18",
+    "@tanstack/react-devtools": "0.10.15",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-router-devtools": "1.167.5",
+    "@tanstack/react-start": "1.170.1",
+    "lucide-react": "^1.92.0",
+    "nitro": "3.0.261211-rc",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tailwindcss": "^4.1.18"
+  },
+  "devDependencies": {
+    "@tanstack/devtools-vite": "0.8.7",
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.1",
+    "typescript": "^6.0.2",
+    "undici": "^8.14.1",
+    "vite": "^8.0.0",
+    "ws": "^8.23.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "lightningcss"
+    ]
+  }
+}
