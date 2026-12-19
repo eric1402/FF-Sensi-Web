@@ -98,7 +98,7 @@ export const PRODUCTS: ProductGuide[] = [
     description:
       'Organized manual sensitivity values tailored as a steady starting point for 4GB RAM Android phones where consistent swipe pacing matters most.',
     calibrationNote:
-      'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
+      'Check the live store card for current availability and price.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
     imageSrc: '/images/thumb-android-4gb.webp',
     imageAlt:
@@ -115,7 +115,7 @@ export const PRODUCTS: ProductGuide[] = [
     description:
       'Cleanly structured sensitivity numbers and scope-pacing notes formatted for 6GB RAM Android handsets across standard 60Hz and 90Hz displays.',
     calibrationNote:
-      'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
+      'Check the live store card for current availability and price.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
     imageSrc: '/images/thumb-android-6gb.webp',
     imageAlt:
@@ -132,7 +132,7 @@ export const PRODUCTS: ProductGuide[] = [
     description:
       'Focused manual sensitivity chart for 8GB RAM Android devices, giving high-refresh-rate players an orderly baseline without cluttered web tables.',
     calibrationNote:
-      'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
+      'Check the live store card for current availability and price.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
     imageSrc: '/images/thumb-android-8gb.webp',
     imageAlt:
@@ -149,7 +149,7 @@ export const PRODUCTS: ProductGuide[] = [
     description:
       'Dedicated iOS sensitivity reference PDF covering all in-game sliders and manual calibration cues built specifically as a starting point for iPhone players.',
     calibrationNote:
-      'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
+      'Check the live store card for current availability and price.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
     imageSrc: '/images/thumb-iphone.webp',
     imageAlt:
@@ -162,7 +162,7 @@ export const GUIDE_STEPS: GuideStep[] = [
     number: '01',
     title: 'Pick Pack or Device Generator',
     description:
-      'Choose the featured ₹50 Brazilian Sensi Pack (Android all RAMs + iPhone) or open Generate Your Device Sensi (₹30).',
+      'Choose a product card to see its current price, then follow the checkout steps shown for that product.',
   },
   {
     number: '02',
@@ -189,25 +189,25 @@ export const BENEFITS: BenefitItem[] = [
     id: 'clarity',
     title: 'All RAMs & iPhone in One Pack',
     description:
-      'Instead of hunting separate pages for 4GB, 6GB, 8GB, or iOS, the ₹50 Brazilian Sensi card brings Android and iPhone starting baselines together.',
+      'Instead of hunting separate pages for 4GB, 6GB, 8GB, or iOS, the Brazilian Sensi card brings Android and iPhone starting baselines together.',
   },
   {
     id: 'manual-only',
-    title: '100% Manual In-Game Settings',
+    title: 'Downloadable Products & Manual Settings',
     description:
-      'Every guide contains plain slider numbers you enter yourself inside Free Fire MAX. Zero APKs, zero scripts, zero config files, and zero client edits.',
+      'Guides contain manual slider references. Other files, including APKs, appear as separate product cards with their own descriptions and prices.',
   },
   {
     id: 'starting-point',
-    title: 'Custom Device Model Sensi (₹30)',
+    title: 'Custom Device Model Sensi',
     description:
-      'Because RAM alone ignores display size and hardware feel, our Generate Your Device Sensi page lets you enter your exact phone model for a ₹30 custom profile.',
+      'Because RAM alone ignores display size and hardware feel, our Generate Your Device Sensi page lets you enter your exact phone model for a custom profile.',
   },
   {
     id: 'flat-pricing',
-    title: 'Simple ₹50 & ₹30 Pricing',
+    title: 'Clear product pricing',
     description:
-      'Choose the Brazilian Sensi pack for ₹50 or custom device-model sensitivity generation for ₹30.',
+      'Each product card shows the current price set for that item before checkout.',
   },
 ]
 
@@ -220,19 +220,19 @@ export const FAQS: FaqItem[] = [
   },
   {
     id: 'faq-security',
-    question: 'Are APKs, scripts, macros, or modified game files included?',
+    question: 'Are APKs included with the sensitivity guides?',
     answer:
-      'Never. Every SensiStore guide is strictly a readable reference showing manual slider numbers for Free Fire MAX’s built-in Settings menu. In line with Garena’s Game Security policy, we never distribute APKs, scripts, or file edits.',
+      'APK files, when offered, are shown as their own product cards and are not bundled with sensitivity guides. Check the seller, file details, and requested permissions before installing any app.',
   },
   {
     id: 'faq-brazilian',
-    question: 'What is included in the ₹50 Brazilian Sensi pack?',
+    question: 'What is included in the Brazilian Sensi pack?',
     answer:
       'The Brazilian Sensi PDF covers Android RAM tiers and iPhone. After paying with UPI, upload a screenshot of the payment. The store owner reviews it manually; once approved, the download page unlocks.',
   },
   {
     id: 'faq-generator',
-    question: 'How does the "Generate Your Device Sensi" (₹30) page work?',
+    question: 'How does the "Generate Your Device Sensi" page work?',
     answer:
       'On /generator, enter the phone model, RAM, refresh rate, and play style. Pay with UPI; after the store owner approves payment, the AI generated six slider values appear on the same order page.',
   },
