@@ -3,7 +3,9 @@ import { Link } from '@tanstack/react-router'
 import {
   ArrowRight,
   Check,
+  Download,
   Flame,
+  Smartphone,
   ShoppingBag,
   SlidersHorizontal,
   X,
@@ -307,29 +309,41 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
 
         {products.some((product) => product.kind === 'apk' && product.is_available && product.has_pdf) ? (
           <div className="mt-10" id="apk-products">
-            <p className="font-mono-code text-xs font-semibold tracking-widest text-zinc-500 uppercase">Android downloads</p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <p className="font-mono-code text-xs font-semibold tracking-widest text-rose-300 uppercase">Android downloads</p>
+            <div className="mt-4 space-y-5">
               {products.filter((product) => product.kind === 'apk' && product.is_available && product.has_pdf).map((product) => (
-                <article key={product.id} className="surface-card overflow-hidden rounded-2xl border border-rose-500/25">
+                <article key={product.id} className="surface-card grid overflow-hidden rounded-3xl border border-rose-500/30 shadow-[0_0_42px_rgba(225,29,72,0.1)] md:grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)]">
                   {product.image_url ? (
-                    <img src={product.image_url} alt={product.title} loading="lazy" decoding="async" className="aspect-video w-full bg-black object-cover" />
+                    <img src={product.image_url} alt={`${product.title} preview`} loading="lazy" decoding="async" className="aspect-[4/3] h-full w-full bg-black object-cover md:aspect-auto md:min-h-80" />
                   ) : (
-                    <div className="flex aspect-video items-center justify-center bg-gradient-to-br from-rose-950 via-zinc-950 to-black">
-                      <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-7 py-4 text-center">
-                        <p className="font-display text-3xl font-bold text-white">APK</p>
+                    <div className="flex aspect-[4/3] h-full min-h-56 items-center justify-center bg-gradient-to-br from-rose-950 via-zinc-950 to-black md:min-h-80">
+                      <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-9 py-6 text-center">
+                        <Smartphone className="mx-auto h-12 w-12 text-rose-300" aria-hidden="true" />
+                        <p className="font-display mt-3 text-3xl font-bold text-white">APK</p>
                         <p className="mt-1 text-xs text-rose-200">Android app download</p>
                       </div>
                     </div>
                   )}
-                  <div className="p-4">
-                    <h3 className="font-display text-lg font-bold text-white">{product.title}</h3>
-                    <p className="mt-2 text-sm text-zinc-400">{product.file_name || 'Android application package'} · ₹{product.price_inr}</p>
-                    <button type="button" disabled={!storeHours?.isOpen} onClick={() => {
-                      setSelectedProduct({ id: product.id, title: product.title, price: product.price_inr, featured: false })
-                      setOrderError('')
-                    }} className="mt-4 min-h-11 w-full rounded-lg bg-rose-700 px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
-                      {storeHours?.isOpen ? product.price_inr === 0 ? 'Get APK free' : `Buy APK · ₹${product.price_inr}` : 'Store is closed'}
-                    </button>
+                  <div className="flex flex-col justify-between p-5 sm:p-8">
+                    <div>
+                      <span className="inline-flex items-center gap-2 rounded-full border border-rose-400/30 bg-rose-400/10 px-3 py-1.5 text-xs font-semibold text-rose-100"><Download className="h-4 w-4" aria-hidden="true" />Android APK · digital download</span>
+                      <h3 className="font-display mt-4 text-2xl font-bold text-white sm:text-3xl">{product.title}</h3>
+                      <p className="mt-3 text-sm leading-relaxed text-zinc-300">{product.file_name || 'Android application package'} is delivered as a direct download after the store owner approves your payment screenshot.</p>
+                      <p aria-live="polite" className={`mt-4 rounded-lg border px-3 py-2 text-xs font-semibold ${storeHours?.isOpen ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200' : 'border-amber-500/25 bg-amber-500/10 text-amber-200'}`}>{storeHours?.message ?? 'Checking order availability…'}</p>
+                      <ul className="mt-4 space-y-2 text-xs text-zinc-300">
+                        <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />APK download unlocks after manual payment approval</li>
+                        <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />Use an Android device with enough free storage</li>
+                      </ul>
+                    </div>
+                    <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
+                      <p><span className="font-display text-3xl font-bold text-white">₹{product.price_inr}</span><span className="ml-2 text-xs text-zinc-500">one-time APK</span></p>
+                      <button type="button" disabled={!storeHours?.isOpen} onClick={() => {
+                        setSelectedProduct({ id: product.id, title: product.title, price: product.price_inr, featured: false })
+                        setOrderError('')
+                      }} className="min-h-11 rounded-xl bg-rose-700 px-6 py-3 text-sm font-bold text-white hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50">
+                        {storeHours?.isOpen ? product.price_inr === 0 ? 'Get APK free' : `Buy APK · ₹${product.price_inr}` : 'Store is closed'}
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
