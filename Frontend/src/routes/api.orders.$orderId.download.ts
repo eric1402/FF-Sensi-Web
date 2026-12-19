@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { getOrderForCustomer } from '../server/orders'
-import { getProductDownloadUrl } from '../server/storage'
+import { getProductPdfStream } from '../server/storage'
 
 async function downloadResponse(orderId: string, token: string) {
   if (token.length < 40) return Response.json({ error: 'Not authorized' }, { status: 401 })
@@ -13,15 +13,17 @@ async function downloadResponse(orderId: string, token: string) {
     const fileName = String(order.file_name || `${String(order.product).replace(/[^a-z0-9-]/gi, '')}.${fallbackExtension}`)
       .replace(/[\\/"\r\n]/g, '').slice(0, 120) || `download.${fallbackExtension}`
     const contentType = String(order.file_content_type || (fallbackExtension === 'apk' ? 'application/vnd.android.package-archive' : 'application/pdf'))
-    const downloadUrl = await getProductDownloadUrl(order.pdf_key, fileName, contentType)
-    return new Response(null, {
-      status: 303,
-      headers: {
-        location: downloadUrl,
-        'cache-control': 'private, no-store',
-        'referrer-policy': 'no-referrer',
-      },
+    const file = await getProductPdfStream(order.pdf_key)
+    const headers = new Headers({
+      'content-type': contentType,
+      'content-disposition': `attachment; filename="${fileName}"`,
+      'cache-control': 'private, no-store',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+      'accept-ranges': 'none',
     })
+    if (file.contentLength !== undefined) headers.set('content-length', String(file.contentLength))
+    return new Response(file.stream, { status: 200, headers })
   } catch {
     return Response.json({ error: 'Download is temporarily unavailable. Please retry.' }, { status: 503 })
   }

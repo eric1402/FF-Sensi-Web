@@ -1,4 +1,4 @@
-import { Agent as HttpsAgent, get as httpsGet } from 'node:https'
+import { Agent as HttpsAgent } from 'node:https'
 import { createHash, randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { neon } from '@neondatabase/serverless'
@@ -61,23 +61,15 @@ try {
   }
   console.log('PASS Admin access: password login issued a signed session without returning the signing secret.')
 
-  const { getProductDownloadUrl, isBrazilianPdfAvailable } = await import('../src/server/storage.ts')
+  const { getProductPdfStream, isBrazilianPdfAvailable } = await import('../src/server/storage.ts')
   const pdfAvailable = await isBrazilianPdfAvailable()
   if (!pdfAvailable) throw new Error('The private Brazilian PDF is not reachable in Object Storage')
-  const directUrl = await getProductDownloadUrl('products/Brazilian-Sensi-Pack.pdf', 'verification.pdf', 'application/pdf')
-  const directDownload = await new Promise((resolve, reject) => {
-    const request = httpsGet(directUrl, { agent: httpsAgent, headers: { Range: 'bytes=0-7' } }, (response) => {
-      const chunks = []
-      response.on('data', (chunk) => chunks.push(Buffer.from(chunk)))
-      response.on('end', () => resolve({ status: response.statusCode, range: response.headers['content-range'], sample: Buffer.concat(chunks) }))
-    })
-    request.setTimeout(15_000, () => request.destroy(new Error('Signed direct download timed out')))
-    request.on('error', reject)
-  })
-  if (directDownload.status !== 206 || directDownload.sample[0] !== 0x25 || directDownload.sample[1] !== 0x50) {
-    throw new Error('The signed direct product download did not return the PDF byte range')
+  const productStream = await getProductPdfStream('products/Brazilian-Sensi-Pack.pdf', 'bytes=0-7')
+  const productSample = Buffer.from(await new Response(productStream.stream).arrayBuffer())
+  if (productStream.statusCode !== 206 || productSample[0] !== 0x25 || productSample[1] !== 0x50) {
+    throw new Error('The streamed product download did not return the PDF byte range')
   }
-  console.log(`PASS Object Storage: signed direct download returned ${directDownload.range} without proxying the file.`)
+  console.log(`PASS Object Storage: streamed download returned ${productStream.contentRange} for the same-origin mobile-safe flow.`)
 
   const { deleteProductImage, getProductImageStream, uploadProductImage } = await import('../src/server/storage.ts')
   const samplePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jgjcAAAAASUVORK5CYII=', 'base64')
