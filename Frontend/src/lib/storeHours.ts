@@ -60,7 +60,7 @@ export function getStoreHoursStatus(
 }
 
 export async function fetchStoreHoursStatus() {
-  const response = await fetch('/api/store-hours', { cache: 'no-store' })
+  const response = await fetch('/api/store-hours')
   const status = await response.json() as StoreHoursStatus
   if (!response.ok) throw new Error('Could not check store hours')
   return status

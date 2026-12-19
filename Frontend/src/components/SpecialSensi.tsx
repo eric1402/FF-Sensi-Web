@@ -15,7 +15,7 @@ export function SpecialSensi() {
 
   useEffect(() => {
     let active = true
-    const loadProduct = () => void fetch('/api/special-sensi', { cache: 'no-store' })
+    const loadProduct = () => void fetch('/api/special-sensi')
       .then(async (response) => response.ok ? await response.json() as { product?: SpecialSensiProduct | null } : null)
       .then((body) => { if (active) setProduct(body?.product ?? null) })
       .catch(() => undefined)

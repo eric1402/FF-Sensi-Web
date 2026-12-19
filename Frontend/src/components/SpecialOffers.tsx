@@ -18,7 +18,7 @@ export function SpecialOffers() {
 
   useEffect(() => {
     let active = true
-    void fetch('/api/offers', { cache: 'no-store' })
+    void fetch('/api/offers')
       .then(async (response) => {
         if (!response.ok) throw new Error('Offers are temporarily unavailable')
         return await response.json() as { offers?: SpecialOffer[] }

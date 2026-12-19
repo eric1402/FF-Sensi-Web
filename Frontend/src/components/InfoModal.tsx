@@ -56,7 +56,7 @@ export function InfoModal({
         }
       }}
     >
-      <div className="surface-card relative w-full max-w-lg rounded-2xl border border-white/15 p-6 sm:p-7">
+      <div className="surface-card relative max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 p-6 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-2">
             {badgeText ? (

@@ -9,7 +9,7 @@ export const Route = createFileRoute('/api/store-hours')({
         try {
           const settings = await getStoreHoursConfig()
           return Response.json(getStoreHoursStatus(new Date(), settings), {
-            headers: { 'cache-control': 'no-store' },
+            headers: { 'cache-control': 'public, max-age=3, s-maxage=5, stale-while-revalidate=5' },
           })
         } catch {
           return Response.json({ error: 'Could not load store hours' }, { status: 503 })

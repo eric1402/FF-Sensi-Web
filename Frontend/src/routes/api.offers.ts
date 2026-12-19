@@ -7,7 +7,7 @@ export const Route = createFileRoute('/api/offers')({
       GET: async () => {
         try {
           const offers = await getPublicSpecialOffers()
-          return Response.json({ offers }, { headers: { 'cache-control': 'no-store' } })
+          return Response.json({ offers }, { headers: { 'cache-control': 'public, max-age=10, s-maxage=20, stale-while-revalidate=60' } })
         } catch {
           return Response.json({ error: 'Special offers are temporarily unavailable' }, { status: 503 })
         }

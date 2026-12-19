@@ -10,7 +10,7 @@ export interface PublicStoreProduct {
 }
 
 export async function fetchStoreProducts() {
-  const response = await fetch('/api/products', { cache: 'no-store' })
+  const response = await fetch('/api/products')
   if (!response.ok) throw new Error('Could not load store products')
   const body = await response.json() as { products?: PublicStoreProduct[] }
   return body.products ?? []

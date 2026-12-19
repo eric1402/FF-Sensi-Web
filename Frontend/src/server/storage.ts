@@ -1,6 +1,7 @@
 import { lookup as systemLookup } from 'node:dns'
 import { Agent } from 'node:https'
 import { CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, UploadPartCommand } from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { NodeHttpHandler } from '@smithy/node-http-handler'
 import { randomUUID } from 'node:crypto'
 
@@ -217,6 +218,26 @@ export async function getProductPdfStream(key: string) {
   const stream = body?.transformToWebStream?.()
   if (!stream) throw new Error('Product PDF stream is unavailable')
   return { stream, contentLength: result.ContentLength }
+}
+
+export async function getProductDownloadUrl(key: string, fileName: string, contentType: string) {
+  if (!key.startsWith('products/') || key.includes('..')) throw new Error('Invalid product download key')
+  const safeName = fileName.replace(/[^a-z0-9 ._()-]/gi, '').trim().slice(0, 120) || 'download'
+  const command = new GetObjectCommand({
+    Bucket: BUCKET,
+    Key: key,
+    ResponseContentType: contentType,
+    ResponseContentDisposition: `attachment; filename="${safeName}"`,
+    ResponseCacheControl: 'private, no-store',
+  })
+  // The lockfile currently resolves the presigner one patch version newer than
+  // the S3 client. The SDK APIs are compatible at runtime, but their private
+  // types make TypeScript reject the client across those two package versions.
+  return getSignedUrl(
+    storageClient() as unknown as Parameters<typeof getSignedUrl>[0],
+    command as Parameters<typeof getSignedUrl>[1],
+    { expiresIn: 30 * 60 },
+  )
 }
 
 export async function uploadProductPdf(productId: string, bytes: Buffer) {

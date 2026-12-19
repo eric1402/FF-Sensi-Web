@@ -6,7 +6,7 @@ export const Route = createFileRoute('/api/products')({
     handlers: {
       GET: async () => {
         try {
-          return Response.json({ products: await getPublicProducts() }, { headers: { 'cache-control': 'no-store' } })
+          return Response.json({ products: await getPublicProducts() }, { headers: { 'cache-control': 'public, max-age=5, s-maxage=10, stale-while-revalidate=30' } })
         } catch {
           return Response.json({ error: 'Product list is temporarily unavailable' }, { status: 503 })
         }

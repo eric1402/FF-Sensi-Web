@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { getOrderForCustomer } from '../server/orders'
-import { getProductPdfStream } from '../server/storage'
+import { getProductDownloadUrl } from '../server/storage'
 
 async function downloadResponse(orderId: string, token: string) {
   if (token.length < 40) return Response.json({ error: 'Not authorized' }, { status: 401 })
@@ -9,18 +9,17 @@ async function downloadResponse(orderId: string, token: string) {
     if (!order || order.product === 'generator' || order.status !== 'paid' || !order.pdf_key) {
       return Response.json({ error: 'Approved downloadable product order required' }, { status: 403 })
     }
-    const { stream, contentLength } = await getProductPdfStream(order.pdf_key)
     const fallbackExtension = order.product === 'apk-app' || order.product.startsWith('apk-') ? 'apk' : 'pdf'
     const fileName = String(order.file_name || `${String(order.product).replace(/[^a-z0-9-]/gi, '')}.${fallbackExtension}`)
       .replace(/[\\/"\r\n]/g, '').slice(0, 120) || `download.${fallbackExtension}`
     const contentType = String(order.file_content_type || (fallbackExtension === 'apk' ? 'application/vnd.android.package-archive' : 'application/pdf'))
-    return new Response(stream, {
+    const downloadUrl = await getProductDownloadUrl(order.pdf_key, fileName, contentType)
+    return new Response(null, {
+      status: 303,
       headers: {
-        'content-type': contentType,
-        'content-disposition': `attachment; filename="${fileName}"`,
-        ...(contentLength ? { 'content-length': String(contentLength) } : {}),
+        location: downloadUrl,
         'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
       },
     })
   } catch {
