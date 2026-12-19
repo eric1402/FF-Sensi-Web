@@ -1,10 +1,11 @@
 export interface PublicStoreProduct {
   id: string
   title: string
-  kind: 'pdf' | 'generator'
+  kind: 'pdf' | 'generator' | 'apk'
   price_inr: number
   is_available: boolean
   has_pdf: boolean
+  file_name?: string | null
 }
 
 export async function fetchStoreProducts() {

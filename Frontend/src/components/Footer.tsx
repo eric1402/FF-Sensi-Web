@@ -30,7 +30,7 @@ export function Footer({ onOpenPolicy }: FooterProps) {
               </span>
             </Link>
             <p className="mt-3 text-sm leading-relaxed text-zinc-400">
-              Independent storefront featuring the ₹50 Brazilian Sensi PDF and the ₹30 Device Sensi Generator.
+              Independent digital storefront for sensitivity guides, device profiles, and selected app downloads.
             </p>
           </div>
 
@@ -50,7 +50,7 @@ export function Footer({ onOpenPolicy }: FooterProps) {
                     className="text-left text-sm text-zinc-300 underline decoration-white/20 underline-offset-4 transition-colors hover:text-white hover:decoration-[#ff2e4c]"
                   >
                     {policy.id === 'terms'
-                      ? 'Terms of Use'
+                      ? 'Terms & Conditions'
                       : policy.id === 'privacy'
                         ? 'Privacy Notice'
                         : policy.id === 'delivery'
@@ -60,9 +60,6 @@ export function Footer({ onOpenPolicy }: FooterProps) {
                 )
               })}
             </div>
-            <p className="text-xs text-zinc-500">
-              Support contact channels will be published when live checkout opens.
-            </p>
           </div>
         </div>
 
@@ -73,8 +70,9 @@ export function Footer({ onOpenPolicy }: FooterProps) {
             </strong>{' '}
             SensiStore is an independent marketplace and is not affiliated with,
             endorsed by, or connected to Garena International, Free Fire, or Free Fire
-            MAX. All products are manual in-game sensitivity reference guides only—no
-            APKs, scripts, macros, or modified game clients are provided or endorsed.
+            MAX. Product descriptions show the included digital file or service. Any
+            APK is supplied by the store owner; check its source and requested
+            permissions before installing.
           </p>
           <p>© {new Date().getFullYear()} SensiStore • Frontend Preview</p>
         </div>

@@ -38,7 +38,8 @@ export function getStoreHoursStatus(
   const hour = part('hour')
   const minute = part('minute')
   const currentMinute = hour * 60 + minute
-  const isOpen = manualMode === 'open' || (manualMode !== 'closed' && currentMinute >= opensAtMinute && currentMinute < closesAtMinute)
+  const isBeforeClosing = currentMinute < closesAtMinute
+  const isOpen = manualMode !== 'closed' && isBeforeClosing && (manualMode === 'open' || currentMinute >= opensAtMinute)
   const nextDayOffset = !isOpen && currentMinute >= closesAtMinute ? 1 : 0
   const nextOpenAt = new Date(Date.UTC(year, month - 1, day + nextDayOffset, Math.floor(opensAtMinute / 60), opensAtMinute % 60 - 330)).toISOString()
   const closesAt = isOpen
@@ -50,7 +51,7 @@ export function getStoreHoursStatus(
   const message = manualMode === 'closed'
     ? 'Orders are temporarily closed by the store. Please check back soon.'
     : manualMode === 'open'
-      ? 'Orders are open now.'
+      ? isOpen ? `Orders are open now · auto-close at ${closeTime} IST.` : `Orders are closed for today · reopen tomorrow at ${openTime} IST.`
       : isOpen
         ? `Orders are live now · open daily until ${closeTime} IST.`
         : `Orders are closed. Come back ${nextOpenDay} at ${openTime} IST.`

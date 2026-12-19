@@ -9,11 +9,13 @@ export type OrderStatus = 'pending' | 'paid' | 'rejected'
 export interface StoreProduct {
   id: string
   title: string
-  kind: 'pdf' | 'generator'
+  kind: 'pdf' | 'generator' | 'apk'
   price_inr: number
   minimum_price_inr: number
   is_available: boolean
   pdf_key: string | null
+  file_content_type?: string | null
+  file_name?: string | null
 }
 
 export interface StoreOffer {
@@ -51,6 +53,8 @@ export async function ensureOrderSchema() {
       product text NOT NULL,
       product_title text,
       pdf_key text,
+      file_content_type text,
+      file_name text,
       amount_inr integer NOT NULL,
       status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'rejected')),
       device_profile jsonb,
@@ -64,6 +68,8 @@ export async function ensureOrderSchema() {
       sql`ALTER TABLE sensi_orders DROP CONSTRAINT IF EXISTS sensi_orders_product_check,
         ADD COLUMN IF NOT EXISTS product_title text,
         ADD COLUMN IF NOT EXISTS pdf_key text,
+        ADD COLUMN IF NOT EXISTS file_content_type text,
+        ADD COLUMN IF NOT EXISTS file_name text,
         ADD COLUMN IF NOT EXISTS admin_archived_at timestamptz,
         ADD COLUMN IF NOT EXISTS customer_name text,
         ADD COLUMN IF NOT EXISTS idempotency_key_hash text,
@@ -79,11 +85,13 @@ export async function ensureOrderSchema() {
       sql`CREATE TABLE IF NOT EXISTS sensi_products (
       id text PRIMARY KEY,
       title text NOT NULL,
-      kind text NOT NULL CHECK (kind IN ('pdf', 'generator')),
+      kind text NOT NULL CHECK (kind IN ('pdf', 'generator', 'apk')),
       price_inr integer NOT NULL,
       minimum_price_inr integer NOT NULL,
       is_available boolean NOT NULL DEFAULT false,
       pdf_key text,
+      file_content_type text,
+      file_name text,
       updated_at timestamptz NOT NULL DEFAULT now()
       )`,
       sql`CREATE TABLE IF NOT EXISTS store_special_offers (
@@ -127,21 +135,28 @@ export async function ensureOrderSchema() {
       sql`ALTER TABLE sensi_products ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS image_key text, ADD COLUMN IF NOT EXISTS image_content_type text`,
       sql`CREATE INDEX IF NOT EXISTS sensi_orders_manual_review_expiry_idx ON sensi_orders (payment_proof_uploaded_at) WHERE status = 'pending' AND payment_proof_status = 'manual_review'`,
       sql`ALTER TABLE store_special_offers ADD COLUMN IF NOT EXISTS image_key text, ADD COLUMN IF NOT EXISTS image_content_type text`,
+      sql`ALTER TABLE sensi_products ADD COLUMN IF NOT EXISTS file_content_type text, ADD COLUMN IF NOT EXISTS file_name text`,
+      sql`ALTER TABLE sensi_orders ADD COLUMN IF NOT EXISTS file_content_type text, ADD COLUMN IF NOT EXISTS file_name text`,
+      sql`ALTER TABLE sensi_products ALTER COLUMN minimum_price_inr SET DEFAULT 0`,
+      sql`UPDATE sensi_products SET minimum_price_inr = 0 WHERE minimum_price_inr <> 0`,
       sql`ALTER TABLE store_special_offers DROP CONSTRAINT IF EXISTS store_special_offers_platform_fee_inr_check`,
       sql`INSERT INTO store_hours_settings (id, opens_at_minute, closes_at_minute) VALUES (1, 660, 1200) ON CONFLICT (id) DO NOTHING`,
-      sql`INSERT INTO sensi_products (id, title, kind, price_inr, minimum_price_inr, is_available, pdf_key)
-      VALUES
-        ('brazilian', 'Brazilian Sensi PDF', 'pdf', ${Number(process.env.BRAZILIAN_PRICE_INR ?? 50)}, 50, true, 'products/Brazilian-Sensi-Pack.pdf'),
-        ('generator', 'Device Sensi Generator', 'generator', ${Number(process.env.GENERATOR_PRICE_INR ?? 30)}, 30, true, NULL),
-        ('android-4gb', 'Android 4GB RAM', 'pdf', 50, 50, false, NULL),
-        ('android-6gb', 'Android 6GB RAM', 'pdf', 50, 50, false, NULL),
-        ('android-8gb', 'Android 8GB RAM', 'pdf', 50, 50, false, NULL),
-        ('iphone', 'iPhone Sensi PDF', 'pdf', 50, 50, false, NULL),
-        ('special-sensi', 'Special Device Sensi', 'pdf', 30, 30, false, NULL)
-      ON CONFLICT (id) DO NOTHING`,
-      sql`UPDATE sensi_orders SET payment_proof_status = 'manual_review', payment_proof_reason = 'Screenshot ready for store owner review'
-        WHERE status = 'pending' AND payment_proof_key IS NOT NULL AND payment_proof_status IS DISTINCT FROM 'manual_review'`,
     ])
+    await sql`ALTER TABLE sensi_products DROP CONSTRAINT IF EXISTS sensi_products_kind_check`
+    await sql`ALTER TABLE sensi_products ADD CONSTRAINT sensi_products_kind_check CHECK (kind IN ('pdf', 'generator', 'apk'))`
+    await sql`INSERT INTO sensi_products (id, title, kind, price_inr, minimum_price_inr, is_available, pdf_key)
+      VALUES
+        ('brazilian', 'Brazilian Sensi PDF', 'pdf', ${Number(process.env.BRAZILIAN_PRICE_INR ?? 50)}, 0, true, 'products/Brazilian-Sensi-Pack.pdf'),
+        ('generator', 'Device Sensi Generator', 'generator', ${Number(process.env.GENERATOR_PRICE_INR ?? 30)}, 0, true, NULL),
+        ('android-4gb', 'Android 4GB RAM', 'pdf', 50, 0, false, NULL),
+        ('android-6gb', 'Android 6GB RAM', 'pdf', 50, 0, false, NULL),
+        ('android-8gb', 'Android 8GB RAM', 'pdf', 50, 0, false, NULL),
+        ('iphone', 'iPhone Sensi PDF', 'pdf', 50, 0, false, NULL),
+        ('special-sensi', 'Special Device Sensi', 'pdf', 30, 0, false, NULL),
+        ('apk-app', 'Android APK', 'apk', 0, 0, false, NULL)
+      ON CONFLICT (id) DO NOTHING`
+    await sql`UPDATE sensi_orders SET payment_proof_status = 'manual_review', payment_proof_reason = 'Screenshot ready for manual review by the store owner'
+      WHERE status = 'pending' AND payment_proof_key IS NOT NULL AND payment_proof_status IS DISTINCT FROM 'manual_review'`
   })()
   try {
     await schemaReady
@@ -189,6 +204,14 @@ function hashAccessToken(token: string) {
   return createHash('sha256').update(token).digest('hex')
 }
 
+function buildUpiUrl(product: string, orderId: string, amountInr: number) {
+  if (amountInr === 0) return ''
+  const vpa = process.env.UPI_VPA?.trim()
+  if (!vpa || !/^[^\s@]+@[^\s@]+$/.test(vpa)) throw new Error('UPI_VPA is not configured correctly')
+  const params = new URLSearchParams({ pa: vpa, pn: 'SensiStore', am: amountInr.toFixed(2), cu: 'INR', tr: orderId, tn: `SensiStore ${product} ${orderId}` })
+  return `upi://pay?${params}`
+}
+
 export async function createOrder(input: {
   product: ProductId
   customerName: string
@@ -201,10 +224,6 @@ export async function createOrder(input: {
     throw new Error('Enter the payer name shown in your UPI transaction (2–80 characters)')
   }
   if (!/^[a-f0-9]{64}$/.test(input.idempotencyKey)) throw new Error('Invalid checkout request key')
-  const vpa = process.env.UPI_VPA?.trim()
-  if (!vpa || !/^[^\s@]+@[^\s@]+$/.test(vpa)) {
-    throw new Error('UPI_VPA is not configured correctly')
-  }
   const sql = database()
   const idempotencyHash = hashAccessToken(input.idempotencyKey)
   const [existingOrder] = await sql`
@@ -215,14 +234,7 @@ export async function createOrder(input: {
     if (existingOrder.product !== input.product || existingOrder.customer_name !== customerName) {
       throw new Error('Checkout request key is already used')
     }
-    const params = new URLSearchParams({
-      pa: vpa,
-      pn: 'SensiStore',
-      am: Number(existingOrder.amount_inr).toFixed(2),
-      cu: 'INR',
-      tr: String(existingOrder.id),
-      tn: `SensiStore ${input.product} ${existingOrder.id}`,
-    })
+    const amountInr = Number(existingOrder.amount_inr)
     return {
       id: existingOrder.id,
       product: input.product,
@@ -231,7 +243,7 @@ export async function createOrder(input: {
       amountInr: Number(existingOrder.amount_inr),
       status: existingOrder.status,
       accessToken: input.idempotencyKey,
-      upiUrl: `upi://pay?${params}`,
+      upiUrl: buildUpiUrl(input.product, String(existingOrder.id), amountInr),
     }
   }
   const isSpecialOffer = input.product.startsWith('offer-')
@@ -239,25 +251,26 @@ export async function createOrder(input: {
     getStoreHoursConfig(),
     isSpecialOffer
       ? sql`SELECT id, title, platform_fee_inr AS price_inr, 0 AS minimum_price_inr, is_available, NULL AS pdf_key, product_url AS redirect_url, 'offer' AS kind FROM store_special_offers WHERE id = ${input.product}`
-      : sql`SELECT id, title, price_inr, minimum_price_inr, is_available, pdf_key, NULL AS redirect_url, kind FROM sensi_products WHERE id = ${input.product}`,
+      : sql`SELECT id, title, price_inr, minimum_price_inr, is_available, pdf_key, file_content_type, file_name, NULL AS redirect_url, kind FROM sensi_products WHERE id = ${input.product}`,
   ])
   const storeHoursStatus = getStoreHoursStatus(new Date(), storeHours)
   if (!storeHoursStatus.isOpen) throw new Error(storeHoursStatus.message)
   const [product] = productRows
   if (!product || !product.is_available) throw new Error('This product is not available yet')
   if (!isSpecialOffer && product.kind === 'generator' && !input.deviceProfile) throw new Error('A device profile is required for generator orders')
-  if (!isSpecialOffer && product.kind === 'pdf' && !product.pdf_key) throw new Error('This product PDF is not configured yet')
+  if (!isSpecialOffer && ['pdf', 'apk'].includes(String(product.kind)) && !product.pdf_key) throw new Error('This product download is not configured yet')
 
   const id = `SS-${Date.now().toString(36).toUpperCase()}-${randomBytes(5).toString('hex').toUpperCase()}`
   const accessToken = input.idempotencyKey
   const amountInr = Number(product.price_inr)
-  if (!Number.isSafeInteger(amountInr) || amountInr < Number(product.minimum_price_inr)) {
-    throw new Error('Product price is below its minimum')
+  if (!Number.isSafeInteger(amountInr) || amountInr < 0 || amountInr > 2147483647) {
+    throw new Error('Product price must be a whole number between ₹0 and ₹2,147,483,647')
   }
   const profile = product.kind === 'generator' ? input.deviceProfile : null
+  const status: OrderStatus = amountInr === 0 ? 'paid' : 'pending'
   const inserted = await sql`
-    INSERT INTO sensi_orders (id, product, product_title, customer_name, pdf_key, redirect_url, amount_inr, device_profile, access_token_hash, idempotency_key_hash)
-    VALUES (${id}, ${input.product}, ${product.title}, ${customerName}, ${product.pdf_key}, ${product.redirect_url}, ${amountInr}, ${JSON.stringify(profile)}::jsonb, ${hashAccessToken(accessToken)}, ${idempotencyHash})
+    INSERT INTO sensi_orders (id, product, product_title, customer_name, pdf_key, file_content_type, file_name, redirect_url, amount_inr, status, paid_at, device_profile, access_token_hash, idempotency_key_hash)
+    VALUES (${id}, ${input.product}, ${product.title}, ${customerName}, ${product.pdf_key}, ${product.file_content_type ?? null}, ${product.file_name ?? null}, ${product.redirect_url}, ${amountInr}, ${status}, CASE WHEN ${status} = 'paid' THEN now() ELSE NULL END, ${JSON.stringify(profile)}::jsonb, ${hashAccessToken(accessToken)}, ${idempotencyHash})
     ON CONFLICT (idempotency_key_hash) DO NOTHING
     RETURNING id
   `
@@ -269,14 +282,7 @@ export async function createOrder(input: {
     if (!duplicate || duplicate.product !== input.product || duplicate.customer_name !== customerName) {
       throw new Error('Checkout request key is already used')
     }
-    const params = new URLSearchParams({
-      pa: vpa,
-      pn: 'SensiStore',
-      am: Number(duplicate.amount_inr).toFixed(2),
-      cu: 'INR',
-      tr: String(duplicate.id),
-      tn: `SensiStore ${input.product} ${duplicate.id}`,
-    })
+    const amountInr = Number(duplicate.amount_inr)
     return {
       id: duplicate.id,
       product: input.product,
@@ -285,20 +291,11 @@ export async function createOrder(input: {
       amountInr: Number(duplicate.amount_inr),
       status: duplicate.status,
       accessToken: input.idempotencyKey,
-      upiUrl: `upi://pay?${params}`,
+      upiUrl: buildUpiUrl(input.product, String(duplicate.id), amountInr),
     }
   }
 
-  const params = new URLSearchParams({
-    pa: vpa,
-    pn: 'SensiStore',
-    am: amountInr.toFixed(2),
-    cu: 'INR',
-    tr: id,
-    tn: `SensiStore ${input.product} ${id}`,
-  })
-
-  return { id, product: input.product, productTitle: product.title, customerName, amountInr, status: 'pending' as const, accessToken, upiUrl: `upi://pay?${params}` }
+  return { id, product: input.product, productTitle: product.title, customerName, amountInr, status, accessToken, upiUrl: buildUpiUrl(input.product, id, amountInr) }
 }
 
 export async function getOrderForCustomer(id: string, token: string) {
@@ -306,6 +303,7 @@ export async function getOrderForCustomer(id: string, token: string) {
   const sql = database()
   const [order] = await sql`
     SELECT sensi_orders.id, sensi_orders.product, sensi_orders.product_title, sensi_orders.pdf_key,
+      sensi_orders.file_content_type, sensi_orders.file_name,
       COALESCE(sensi_orders.redirect_url, store_special_offers.product_url) AS redirect_url,
       sensi_orders.amount_inr, sensi_orders.status, sensi_orders.device_profile, sensi_orders.created_at,
       sensi_orders.paid_at, sensi_orders.generated_profile,
@@ -549,13 +547,13 @@ export async function authenticateAdminPassword(password: string, request: Reque
 
 export async function getPublicProducts() {
   await ensureOrderSchema()
-  return database()`SELECT id, title, kind, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf
+  return database()`SELECT id, title, kind, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name
     FROM sensi_products WHERE id <> 'special-sensi' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
 }
 
 export async function getAdminProducts() {
   await ensureOrderSchema()
-  return database()`SELECT id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf
+  return database()`SELECT id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name
     FROM sensi_products WHERE id <> 'special-sensi' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
 }
 
@@ -599,7 +597,7 @@ export async function saveSpecialSensi(input: {
   const description = input.description.trim()
   if (title.length < 2 || title.length > 100) throw new Error('Title must be 2–100 characters')
   if (description.length < 5 || description.length > 1200) throw new Error('Description must be 5–1200 characters')
-  if (!Number.isSafeInteger(input.priceInr) || input.priceInr < 30 || input.priceInr > 100000) throw new Error('Price must be between ₹30 and ₹100000')
+  if (!Number.isSafeInteger(input.priceInr) || input.priceInr < 0 || input.priceInr > 2147483647) throw new Error('Price must be a whole number from ₹0 to ₹2,147,483,647')
   await ensureOrderSchema()
   const sql = database()
   const [current] = await sql`SELECT pdf_key, image_key FROM sensi_products WHERE id = 'special-sensi'`
@@ -689,8 +687,8 @@ export async function saveSpecialOffer(input: {
   const title = input.title.trim()
   if (title.length < 2 || title.length > 120) throw new Error('Product name must be 2–120 characters')
   validateOfferProductUrl(input.productUrl)
-  if (!Number.isSafeInteger(input.platformFeeInr) || input.platformFeeInr < 1 || input.platformFeeInr > 100000) {
-    throw new Error('Platform fee must be between ₹1 and ₹100000')
+  if (!Number.isSafeInteger(input.platformFeeInr) || input.platformFeeInr < 0 || input.platformFeeInr > 2147483647) {
+    throw new Error('Platform fee must be a whole number from ₹0 to ₹2,147,483,647')
   }
   await ensureOrderSchema()
   const sql = database()
@@ -753,23 +751,30 @@ export async function removeSpecialOffer(id: string) {
 
 export async function updateStoreProduct(input: {
   id: string
+  title?: string
   priceInr: number
   isAvailable: boolean
   pdfKey?: string
+  fileContentType?: string
+  fileName?: string
 }) {
   await ensureOrderSchema()
   const sql = database()
-  const [existing] = await sql`SELECT id, kind, minimum_price_inr, pdf_key FROM sensi_products WHERE id = ${input.id}`
+  const [existing] = await sql`SELECT id, title, kind, minimum_price_inr, pdf_key, file_content_type, file_name FROM sensi_products WHERE id = ${input.id}`
   if (!existing) return null
-  if (!Number.isSafeInteger(input.priceInr) || input.priceInr < Number(existing.minimum_price_inr)) {
-    throw new Error(`Price must be at least ₹${existing.minimum_price_inr}`)
+  if (!Number.isSafeInteger(input.priceInr) || input.priceInr < 0 || input.priceInr > 2147483647) {
+    throw new Error('Price must be a whole number from ₹0 to ₹2,147,483,647')
   }
+  const title = input.title?.trim() ?? String(existing.title ?? '')
+  if (title.length < 2 || title.length > 120) throw new Error('Title must be 2–120 characters')
   const pdfKey = input.pdfKey ?? existing.pdf_key
-  if (existing.kind === 'pdf' && input.isAvailable && !pdfKey) throw new Error('Upload a PDF before making this product available')
+  if (['pdf', 'apk'].includes(String(existing.kind)) && input.isAvailable && !pdfKey) throw new Error(`Upload a ${existing.kind === 'apk' ? 'valid APK' : 'PDF'} before making this product available`)
   const [product] = await sql`UPDATE sensi_products SET
-      price_inr = ${input.priceInr}, is_available = ${input.isAvailable}, pdf_key = ${pdfKey}, updated_at = now()
+      title = ${title}, price_inr = ${input.priceInr}, minimum_price_inr = 0, is_available = ${input.isAvailable}, pdf_key = ${pdfKey},
+      file_content_type = ${input.fileContentType ?? existing.file_content_type ?? null},
+      file_name = ${input.fileName ?? existing.file_name ?? null}, updated_at = now()
     WHERE id = ${input.id}
-    RETURNING id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf`
+    RETURNING id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name`
   return product ?? null
 }
 

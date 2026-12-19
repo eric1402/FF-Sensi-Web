@@ -16,16 +16,17 @@ export const Route = createFileRoute('/api/admin/special-sensi/upload-complete')
     if (!isAdminRequest(request)) return Response.json({ error: 'Not authorized' }, { status: 401 })
     if (!isAllowedAdminOrigin(request.headers.get('origin'))) return Response.json({ error: 'Upload origin is not allowed' }, { status: 403 })
     try {
-      const body = await request.json() as { sessionId?: unknown; asset?: unknown; contentType?: unknown; size?: unknown }
-      if (typeof body.sessionId !== 'string' || (body.asset !== 'pdf' && body.asset !== 'image')
-        || typeof body.contentType !== 'string' || typeof body.size !== 'number') {
+      const body = await request.json() as { sessionId?: unknown; asset?: unknown; contentType?: unknown; size?: unknown; productId?: unknown }
+      if (typeof body.sessionId !== 'string' || (body.asset !== 'pdf' && body.asset !== 'image' && body.asset !== 'apk')
+        || typeof body.contentType !== 'string' || typeof body.size !== 'number'
+        || (body.asset === 'apk' && typeof body.productId !== 'string')) {
         return Response.json({ error: 'Upload details are missing; please retry' }, { status: 400 })
       }
-      const key = await finishSpecialSensiUpload({ sessionId: body.sessionId, asset: body.asset, contentType: body.contentType, size: body.size })
+      const key = await finishSpecialSensiUpload({ sessionId: body.sessionId, asset: body.asset, contentType: body.contentType, size: body.size, ...(typeof body.productId === 'string' ? { productId: body.productId } : {}) })
       return Response.json({ key }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not finish the file upload'
-      const validation = /^(PDF|Sensi screenshot|Choose|Invalid|An upload chunk)/.test(message)
+      const validation = /^(PDF|Sensi screenshot|Choose|Invalid|An upload chunk|This file)/.test(message)
       return Response.json({ error: validation ? message : 'Could not finish the file upload. Please retry.' }, { status: validation ? 400 : 503 })
     }
   } } },

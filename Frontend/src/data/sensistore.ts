@@ -241,29 +241,32 @@ export const FAQS: FaqItem[] = [
 export const POLICIES: Record<PolicyDocument['id'], PolicyDocument> = {
   terms: {
     id: 'terms',
-    title: 'Terms of Use (Preview)',
+    title: 'Terms & Conditions',
     paragraphs: [
-      'SensiStore sells a Brazilian Sensi PDF and an AI assisted device sensitivity starting profile. UPI payments are checked manually by the store owner before the product is unlocked.',
-      'All sensitivity guides described on this page represent manually entered in-game slider references intended strictly as starting baselines for personalization.',
-      'By browsing this preview, you acknowledge that sensitivity numbers carry no performance, rank, or headshot guarantees.',
+      'SensiStore offers digital guides, device sensitivity profiles, APK files, and third-party product links as described on each product card. The current title, contents, price, and delivery method shown at checkout apply to the order. Prices may be set to zero by the store owner.',
+      'For paid orders, a UPI payment is not confirmed by the website automatically. The store owner reviews the uploaded payment screenshot and approves or rejects the order. Do not pay again while the first order is still under review.',
+      'Digital items are personal-use downloads for the customer’s own device. Check device compatibility and file details before installing. Sensitivity values are starting references and do not promise a particular game result.',
+      'Special-offer product prices are paid separately to the linked retailer; any store platform fee is displayed separately. Retailer listings, stock, delivery, and refunds are controlled by that retailer.',
+      'Use the site lawfully and do not interfere with its checkout, accounts, or files. Contact the store through the support channel published on the site if an order is not delivered or is incorrect.',
     ],
   },
   privacy: {
     id: 'privacy',
-    title: 'Privacy Notice (Preview)',
+    title: 'Privacy Notice',
     paragraphs: [
-      'Orders and their payment status are stored in the store database. SensiStore does not collect card details.',
-      'Device model and selected device settings are sent to the AI service to generate the requested sensitivity profile. The profile is only generated after payment approval.',
-      'Customers submit a payment screenshot for manual review. The store does not ask customers to type a UPI transaction reference or UTR.',
+      'The store processes the payer name, selected product, order and payment status, device details when needed for a generator, and the payment screenshot you choose to upload. Never upload a UPI PIN, OTP, password, or unrelated private information.',
+      'The screenshot is stored privately so the store owner can review the payment, then automatically deleted from file storage after 24 hours. Order status and basic order details may remain in the database for accounting, support, and fraud prevention; the screenshot itself is not retained there.',
+      'Device model and settings are used to create the requested device profile. The store does not ask for card details or a typed UPI transaction reference. Data is shared with the hosting, database, and storage providers needed to operate the store.',
+      'You may contact the store through its published support channel to ask about an order or personal data. Do not include payment credentials in support requests.',
     ],
   },
   delivery: {
     id: 'delivery',
-    title: 'Delivery & Refund Policy',
+    title: 'Delivery, Cancellation & Refunds',
     paragraphs: [
-      'The Brazilian PDF is ₹50 and the Device Sensi Generator is ₹30. Payment is made through a UPI app and manually approved by the store owner.',
-      'Once approved, the Brazilian order opens a download page. The Generator order produces the six sensitivity values on the order page.',
-      'The PDF includes the seller-provided refund statement. Customers should review it before paying.',
+      'The checkout page shows the final amount. Free products are delivered without UPI checkout. A paid order remains pending until its screenshot is reviewed by the store owner.',
+      'After approval, PDF and APK orders open a private download page; generator orders show the generated profile; special offers redirect to the retailer. Retry an interrupted download from the same order link.',
+      'If payment was taken but the order was rejected, duplicated, or not delivered, contact the store through its published support channel with the order ID. The store will review the issue and arrange an appropriate resolution. Retailer purchases follow the retailer’s own refund policy.',
     ],
   },
   disclaimer: {
@@ -271,7 +274,7 @@ export const POLICIES: Record<PolicyDocument['id'], PolicyDocument> = {
     title: 'Independent Store & Fair-Play Disclaimer',
     paragraphs: [
       'SensiStore is an independent digital storefront and is not affiliated with, sponsored by, endorsed by, or connected to Garena International, Free Fire, or Free Fire MAX.',
-      'All guides describe manually applied in-game Settings values only. We do not provide, endorse, or link to APKs, scripts, macros, overlays, or modified game clients.',
+      'SensiStore is an independent storefront. An APK listing is supplied by the store owner and is not an endorsement by a device manufacturer or game publisher. Review the source and requested permissions, and install only files you trust. Sensitivity guidance is informational and does not guarantee outcomes.',
     ],
   },
 }

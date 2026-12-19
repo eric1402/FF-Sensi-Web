@@ -17,14 +17,14 @@ export const Route = createFileRoute('/api/admin/special-sensi/upload')({
     if (!isAllowedAdminOrigin(request.headers.get('origin'))) return Response.json({ error: 'Upload origin is not allowed' }, { status: 403 })
     try {
       const body = await request.json() as { asset?: unknown; contentType?: unknown; size?: unknown }
-      if ((body.asset !== 'pdf' && body.asset !== 'image') || typeof body.contentType !== 'string' || typeof body.size !== 'number') {
-        return Response.json({ error: 'Choose a valid Sensi PDF or image file' }, { status: 400 })
+      if ((body.asset !== 'pdf' && body.asset !== 'image' && body.asset !== 'apk') || typeof body.contentType !== 'string' || typeof body.size !== 'number') {
+        return Response.json({ error: 'Choose a valid PDF, image, or APK file' }, { status: 400 })
       }
       const upload = await createSpecialSensiUpload({ asset: body.asset, contentType: body.contentType, size: body.size })
       return Response.json(upload, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not prepare secure file upload'
-      const validation = /^(PDF|Sensi screenshot|Choose)/.test(message)
+      const validation = /^(PDF|Sensi screenshot|Choose|This file)/.test(message)
       if (!validation) {
         const details = error as { name?: string; Code?: string; code?: string; $metadata?: { httpStatusCode?: number } }
         console.error('Special Sensi upload ticket failed', {

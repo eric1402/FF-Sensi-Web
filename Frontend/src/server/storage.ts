@@ -1,6 +1,6 @@
 import { lookup as systemLookup } from 'node:dns'
 import { Agent } from 'node:https'
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, UploadPartCommand } from '@aws-sdk/client-s3'
 import { NodeHttpHandler } from '@smithy/node-http-handler'
 import { randomUUID } from 'node:crypto'
 
@@ -61,27 +61,30 @@ function storageClient() {
 }
 
 const SPECIAL_SENSI_CHUNK_SIZE = 3 * 1024 * 1024
+const APK_MAX_SIZE = 10 * 1024 * 1024 * 1024
 const SPECIAL_SENSI_SESSION_PATTERN = /^[a-f0-9-]{36}$/
 
-function validateSpecialSensiUpload(input: { asset: 'pdf' | 'image'; contentType: string; size: number }) {
-  const maxSize = input.asset === 'pdf' ? 10 * 1024 * 1024 : 3 * 1024 * 1024
+type UploadAsset = 'pdf' | 'image' | 'apk'
+function validateSpecialSensiUpload(input: { asset: UploadAsset; contentType: string; size: number }) {
+  const maxSize = input.asset === 'pdf' ? 10 * 1024 * 1024 : input.asset === 'image' ? 3 * 1024 * 1024 : APK_MAX_SIZE
   if (!Number.isInteger(input.size) || input.size < 8 || input.size > maxSize) {
     throw new Error(input.asset === 'pdf' ? 'PDF must be 10 MB or smaller' : 'Sensi screenshot must be 3 MB or smaller')
   }
   if (input.asset === 'pdf' && input.contentType !== 'application/pdf') throw new Error('Choose a PDF file')
+  if (input.asset === 'apk' && !['application/vnd.android.package-archive', 'application/octet-stream', 'application/zip'].includes(input.contentType)) throw new Error('Choose an Android APK file')
   if (input.asset === 'image' && !['image/png', 'image/jpeg', 'image/webp'].includes(input.contentType)) {
     throw new Error('Choose a PNG, JPEG, or WebP image')
   }
 }
 
-export async function createSpecialSensiUpload(input: { asset: 'pdf' | 'image'; contentType: string; size: number }) {
+export async function createSpecialSensiUpload(input: { asset: UploadAsset; contentType: string; size: number }) {
   validateSpecialSensiUpload(input)
   return { sessionId: randomUUID(), chunkSize: SPECIAL_SENSI_CHUNK_SIZE }
 }
 
 function getSpecialSensiTempKey(sessionId: string, partNumber: number) {
   if (!SPECIAL_SENSI_SESSION_PATTERN.test(sessionId)) throw new Error('Invalid secure upload session')
-  if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 4) throw new Error('Invalid upload chunk')
+  if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > Math.ceil(APK_MAX_SIZE / SPECIAL_SENSI_CHUNK_SIZE)) throw new Error('Invalid upload chunk')
   return `products/tmp/special-sensi/${sessionId}/${partNumber}.chunk`
 }
 
@@ -99,13 +102,53 @@ export async function uploadSpecialSensiChunk(sessionId: string, partNumber: num
 
 export async function finishSpecialSensiUpload(input: {
   sessionId: string
-  asset: 'pdf' | 'image'
+  asset: UploadAsset
   contentType: string
   size: number
+  productId?: string
 }) {
   validateSpecialSensiUpload(input)
   if (!SPECIAL_SENSI_SESSION_PATTERN.test(input.sessionId)) throw new Error('Invalid secure upload session')
   const partCount = Math.ceil(input.size / SPECIAL_SENSI_CHUNK_SIZE)
+  if (input.asset === 'apk') {
+    if (!input.productId || !/^[a-z0-9-]{2,48}$/.test(input.productId)) throw new Error('Choose the APK product to update')
+    const key = `products/catalog/${input.productId}/${input.sessionId}.apk`
+    const client = storageClient()
+    const multipart = await client.send(new CreateMultipartUploadCommand({ Bucket: BUCKET, Key: key, ContentType: 'application/vnd.android.package-archive', CacheControl: 'private, no-store' }))
+    if (!multipart.UploadId) throw new Error('Could not prepare APK file storage')
+    const uploaded: Array<{ ETag?: string; PartNumber: number }> = []
+    try {
+      let carry = Buffer.alloc(0)
+      let partNumber = 1
+      for (let first = 1; first <= partCount; first += 3) {
+        const keys = Array.from({ length: Math.min(3, partCount - first + 1) }, (_, index) => getSpecialSensiTempKey(input.sessionId, first + index))
+        const pieces = await Promise.all(keys.map(async (Key, index) => {
+          const stored = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key }))
+          const chunk = Buffer.from(await stored.Body?.transformToByteArray() ?? [])
+          const expectedSize = Math.min(SPECIAL_SENSI_CHUNK_SIZE, input.size - (first + index - 1) * SPECIAL_SENSI_CHUNK_SIZE)
+          if (chunk.byteLength !== expectedSize) throw new Error('An upload chunk is missing or incomplete; please retry')
+          if (first + index === 1 && !['PK\u0003\u0004', 'PK\u0005\u0006'].includes(chunk.subarray(0, 4).toString('binary'))) {
+            throw new Error('This file does not look like a valid APK archive')
+          }
+          return chunk
+        }))
+        carry = Buffer.concat([carry, ...pieces])
+        const lastGroup = first + pieces.length > partCount
+        while (carry.length >= 8 * 1024 * 1024 || (lastGroup && carry.length > 0)) {
+          const part = carry.subarray(0, lastGroup ? carry.length : 8 * 1024 * 1024)
+          const result = await client.send(new UploadPartCommand({ Bucket: BUCKET, Key: key, UploadId: multipart.UploadId, PartNumber: partNumber, Body: part }))
+          uploaded.push({ ETag: result.ETag, PartNumber: partNumber++ })
+          carry = carry.subarray(part.length)
+        }
+      }
+      await client.send(new CompleteMultipartUploadCommand({ Bucket: BUCKET, Key: key, UploadId: multipart.UploadId, MultipartUpload: { Parts: uploaded } }))
+      await Promise.allSettled(Array.from({ length: partCount }, (_, index) => client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: getSpecialSensiTempKey(input.sessionId, index + 1) }))))
+      return key
+    } catch (error) {
+      await client.send(new (await import('@aws-sdk/client-s3')).AbortMultipartUploadCommand({ Bucket: BUCKET, Key: key, UploadId: multipart.UploadId })).catch(() => undefined)
+      throw error
+    }
+  }
   const chunks = await Promise.all(Array.from({ length: partCount }, async (_, index) => {
     const partNumber = index + 1
     const tempKey = getSpecialSensiTempKey(input.sessionId, partNumber)
@@ -190,6 +233,22 @@ export async function uploadProductPdf(productId: string, bytes: Buffer) {
     CacheControl: 'private, no-store',
   }))
   return key
+}
+
+export async function verifyProductFile(productId: string, key: string, kind: 'pdf' | 'apk') {
+  if (!/^[a-z0-9-]{2,48}$/.test(productId)) throw new Error('Invalid product ID')
+  const extension = kind === 'apk' ? 'apk' : 'pdf'
+  if (!new RegExp(`^products/catalog/${productId}/[a-f0-9-]+\\.${extension}$`).test(key)) throw new Error('Invalid product file key')
+  const head = await storageClient().send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }))
+  const maxSize = kind === 'apk' ? APK_MAX_SIZE : 15 * 1024 * 1024
+  if (!head.ContentLength || head.ContentLength > maxSize) throw new Error('Product file has an invalid size')
+  const sample = await storageClient().send(new GetObjectCommand({ Bucket: BUCKET, Key: key, Range: 'bytes=0-11' }))
+  const bytes = Buffer.from(await sample.Body?.transformToByteArray() ?? [])
+  const validPdf = kind === 'pdf' && head.ContentType === 'application/pdf' && bytes.subarray(0, 5).toString('ascii') === '%PDF-'
+  const validApk = kind === 'apk' && head.ContentType === 'application/vnd.android.package-archive'
+    && ['PK\u0003\u0004', 'PK\u0005\u0006'].includes(bytes.subarray(0, 4).toString('binary'))
+  if (!validPdf && !validApk) throw new Error('Uploaded product file does not match its file type')
+  return { contentType: String(head.ContentType), size: Number(head.ContentLength) }
 }
 
 export async function uploadSpecialOfferImage(offerId: string, bytes: Buffer, contentType: string) {
@@ -279,6 +338,24 @@ export async function getPaymentProofStream(key: string) {
     throw new Error('Payment proof is unavailable')
   }
   return { stream, contentType: result.ContentType, contentLength: result.ContentLength }
+}
+
+export async function deleteExpiredPaymentProofs(cutoff: Date) {
+  const client = storageClient()
+  let continuationToken: string | undefined
+  let deletedCount = 0
+  do {
+    const page = await client.send(new ListObjectsV2Command({
+      Bucket: BUCKET,
+      Prefix: 'payment-proofs/',
+      ContinuationToken: continuationToken,
+    }))
+    const expired = (page.Contents ?? []).filter((entry) => entry.Key && entry.LastModified && entry.LastModified < cutoff)
+    await Promise.all(expired.map((entry) => client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: entry.Key! }))))
+    deletedCount += expired.length
+    continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
+  } while (continuationToken)
+  return deletedCount
 }
 
 export async function isBrazilianPdfAvailable() {

@@ -93,7 +93,7 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
           </p>
         </div>
 
-        {/* 1. BIG FEATURED CARD: Brazilian Sensi — All RAMs (Android & iPhone) — ₹50 */}
+        {/* Featured Brazilian Sensi pack */}
         <article
           aria-labelledby="featured-pack-heading"
           className="surface-card surface-card-interactive mt-8 overflow-hidden rounded-3xl border-rose-500/45 shadow-[0_0_50px_rgba(225,29,72,0.14)]"
@@ -209,7 +209,7 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
           </div>
         </article>
 
-        {/* 2. GENERATE YOUR DEVICE SENSI CARD -> Links to dedicated /generator page (Pay ₹30 before generate) */}
+        {/* Device Sensi generator */}
         <article
           aria-labelledby="generator-card-heading"
           className="surface-card surface-card-interactive mt-6 overflow-hidden rounded-2xl border-white/12"
@@ -305,6 +305,34 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
           </div>
         </div>
 
+        {products.some((product) => product.kind === 'apk' && product.is_available && product.has_pdf) ? (
+          <div className="mt-10" id="apk-products">
+            <p className="font-mono-code text-xs font-semibold tracking-widest text-zinc-500 uppercase">Android downloads</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {products.filter((product) => product.kind === 'apk' && product.is_available && product.has_pdf).map((product) => (
+                <article key={product.id} className="surface-card overflow-hidden rounded-2xl border border-rose-500/25">
+                  <div className="flex aspect-video items-center justify-center bg-gradient-to-br from-rose-950 via-zinc-950 to-black">
+                    <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-7 py-4 text-center">
+                      <p className="font-display text-3xl font-bold text-white">APK</p>
+                      <p className="mt-1 text-xs text-rose-200">Android app download</p>
+                    </div>
+                  </div>
+                  <div className="p-4">
+                    <h3 className="font-display text-lg font-bold text-white">{product.title}</h3>
+                    <p className="mt-2 text-sm text-zinc-400">{product.file_name || 'Android application package'} · ₹{product.price_inr}</p>
+                    <button type="button" disabled={!storeHours?.isOpen} onClick={() => {
+                      setSelectedProduct({ id: product.id, title: product.title, price: product.price_inr, featured: false })
+                      setOrderError('')
+                    }} className="mt-4 min-h-11 w-full rounded-lg bg-rose-700 px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+                      {storeHours?.isOpen ? product.price_inr === 0 ? 'Get APK free' : `Buy APK · ₹${product.price_inr}` : 'Store is closed'}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
       </div>
       {selectedProduct ? (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4" onMouseDown={(event) => {
@@ -320,13 +348,13 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <label htmlFor="buyer-name" className="mt-5 block text-sm font-semibold text-zinc-200">Payer name on your UPI transaction</label>
+            <label htmlFor="buyer-name" className="mt-5 block text-sm font-semibold text-zinc-200">{selectedProduct.price === 0 ? 'Your name' : 'Payer name on your UPI transaction'}</label>
             <input id="buyer-name" type="text" autoComplete="name" minLength={2} maxLength={80} required value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Name shown by your UPI app" className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-sm text-white placeholder:text-zinc-500" />
-            <p className="mt-2 text-xs leading-relaxed text-zinc-400">Enter the payer/account name that will appear in your UPI transaction. The admin uses it to match your payment. Never enter your UPI PIN or OTP.</p>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">{selectedProduct.price === 0 ? 'We use this to label your free order.' : 'Enter the payer/account name that will appear in your UPI transaction. The admin uses it to match your payment. Never enter your UPI PIN or OTP.'}</p>
             {orderError ? <p role="alert" className="mt-3 text-xs text-rose-300">{orderError}</p> : null}
             <button type="submit" disabled={submitting || customerName.trim().length < 2} className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-3 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60">
               {submitting ? <span className="animate-spin" aria-hidden="true">◌</span> : <ShoppingBag className="h-4 w-4" aria-hidden="true" />}
-              {submitting ? 'Preparing checkout…' : 'Continue to payment'}
+              {submitting ? 'Preparing checkout…' : selectedProduct.price === 0 ? 'Get for free' : 'Continue to payment'}
             </button>
           </form>
         </div>

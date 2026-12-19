@@ -352,7 +352,7 @@ function DeviceSensiGeneratorPage() {
               </form>
             </section>
 
-            {/* Output Panel (Locked behind ₹30 Payment Step) */}
+            {/* Output panel unlocks after the current product price is approved. */}
             <section
               aria-labelledby="generator-output-heading"
               className="surface-card flex flex-col overflow-hidden rounded-2xl lg:col-span-6"

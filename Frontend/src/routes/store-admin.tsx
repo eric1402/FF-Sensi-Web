@@ -41,7 +41,7 @@ interface AdminStoreHours {
   manualMode: 'scheduled' | 'open' | 'closed'
 }
 
-type AdminSection = 'orders' | 'data' | 'special-sensi' | 'offers' | 'website' | 'earnings'
+type AdminSection = 'orders' | 'data' | 'special-sensi' | 'apk' | 'offers' | 'website' | 'earnings'
 type OrderFilter = 'pending' | 'needs-proof' | 'all' | 'paid' | 'rejected'
 
 function minutesToTime(value: number) {
@@ -71,11 +71,12 @@ interface SetupStatus {
 interface AdminProduct {
   id: string
   title: string
-  kind: 'pdf' | 'generator'
+  kind: 'pdf' | 'generator' | 'apk'
   price_inr: number
   minimum_price_inr: number
   is_available: boolean
   has_pdf: boolean
+  file_name?: string | null
 }
 
 interface AdminOffer {
@@ -235,7 +236,7 @@ function SpecialSensiEditor({ token }: { token: string }) {
     </div>
     <div className="mt-5 grid gap-4 sm:grid-cols-2">
       <label className="text-sm font-medium text-zinc-200">Card title<input value={title} maxLength={100} required onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" /></label>
-      <label className="text-sm font-medium text-zinc-200">Price (₹ · minimum 30)<input type="number" min={30} max={100000} step={1} required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" /></label>
+      <label className="text-sm font-medium text-zinc-200">Price (₹)<input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" /></label>
       <label className="text-sm font-medium text-zinc-200 sm:col-span-2">Description<textarea value={description} required minLength={5} maxLength={1200} rows={4} onChange={(event) => setDescription(event.target.value)} className="mt-2 w-full resize-y rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" placeholder="Describe included phone models, RAM, refresh rate, and what the buyer receives." /></label>
       <label className="text-sm font-medium text-zinc-200">Sensi PDF {product?.has_pdf ? '(uploaded · choose to replace)' : '(required to go live)'}<input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] ?? null)} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 p-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:font-semibold file:text-white" /><span className="mt-1 block text-[11px] text-zinc-500">Secure upload · PDF up to 10 MB</span></label>
       <label className="text-sm font-medium text-zinc-200">Sensi screenshot / card image {product?.has_image ? '(uploaded · choose to replace)' : '(required to go live)'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 p-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:font-semibold file:text-white" /><span className="mt-1 block text-[11px] text-zinc-500">PNG, JPEG, or WebP · up to 3 MB</span></label>
@@ -258,6 +259,7 @@ function ProductEditor({ product, token, onSaved }: { product: AdminProduct; tok
     setMessage('')
     try {
       const form = new FormData()
+      form.set('title', product.title)
       form.set('priceInr', price)
       form.set('isAvailable', String(available))
       if (file) form.set('pdf', file)
@@ -285,7 +287,7 @@ function ProductEditor({ product, token, onSaved }: { product: AdminProduct; tok
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold text-white">{product.title}</h3>
-          <p className="mt-1 text-xs text-zinc-500">{product.kind === 'pdf' ? product.has_pdf ? 'PDF uploaded' : 'PDF not uploaded' : 'Device sensitivity service'} · minimum ₹{product.minimum_price_inr}</p>
+          <p className="mt-1 text-xs text-zinc-500">{product.kind === 'pdf' ? product.has_pdf ? 'PDF uploaded' : 'PDF not uploaded' : 'Device sensitivity service'}</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase ${product.is_available ? 'bg-emerald-500/15 text-emerald-200' : 'bg-amber-500/15 text-amber-200'}`}>
           {product.is_available ? 'Live' : 'Coming soon'}
@@ -294,7 +296,7 @@ function ProductEditor({ product, token, onSaved }: { product: AdminProduct; tok
       <div className="mt-3 grid gap-3 sm:grid-cols-[150px_1fr_auto] sm:items-end">
         <label className="text-xs text-zinc-300">
           Price (₹)
-          <input type="number" min={product.minimum_price_inr} step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white" />
+          <input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white" />
         </label>
         {product.kind === 'pdf' ? (
           <label className="text-xs text-zinc-300">
@@ -314,6 +316,79 @@ function ProductEditor({ product, token, onSaved }: { product: AdminProduct; tok
       {message ? <p role="status" className={`mt-2 text-xs ${message === 'Saved' ? 'text-emerald-300' : 'text-rose-300'}`}>{message}</p> : null}
     </form>
   )
+}
+
+async function uploadApkFile(file: File, token: string, productId: string) {
+  const contentType = file.type || 'application/vnd.android.package-archive'
+  const prepare = await fetch('/api/admin/special-sensi/upload', {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ asset: 'apk', contentType, size: file.size }),
+  })
+  const ticket = await prepare.json().catch(() => null) as { sessionId?: string; chunkSize?: number; error?: string } | null
+  if (!prepare.ok || !ticket?.sessionId || !ticket.chunkSize) throw new Error(ticket?.error || 'Could not prepare secure APK upload')
+  try {
+    const totalParts = Math.ceil(file.size / ticket.chunkSize)
+    for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+      const chunk = file.slice((partNumber - 1) * ticket.chunkSize, partNumber * ticket.chunkSize)
+      const response = await fetch('/api/admin/special-sensi/upload-part', {
+        method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-special-sensi-session': ticket.sessionId, 'x-special-sensi-part': String(partNumber) }, body: chunk,
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null
+        throw new Error(body?.error || `APK upload stopped at part ${partNumber}/${totalParts}`)
+      }
+    }
+    const finish = await fetch('/api/admin/special-sensi/upload-complete', {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: ticket.sessionId, asset: 'apk', contentType, size: file.size, productId }),
+    })
+    const result = await finish.json().catch(() => null) as { key?: string; error?: string } | null
+    if (!finish.ok || !result?.key) throw new Error(result?.error || 'Could not finish APK upload')
+    return result.key
+  } catch (error) {
+    void fetch('/api/admin/special-sensi/upload-abort', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: ticket.sessionId }) })
+    throw error
+  }
+}
+
+function ApkProductEditor({ product, token, onSaved }: { product?: AdminProduct; token: string; onSaved: (product: AdminProduct) => void }) {
+  const [title, setTitle] = useState(product?.title ?? 'Android APK')
+  const [price, setPrice] = useState(String(product?.price_inr ?? 0))
+  const [available, setAvailable] = useState(product?.is_available ?? false)
+  const [file, setFile] = useState<File | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    if (!product) return
+    setTitle(product.title); setPrice(String(product.price_inr)); setAvailable(product.is_available)
+  }, [product])
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault(); setSaving(true); setMessage('')
+    try {
+      if (!product) throw new Error('APK product settings are unavailable')
+      const key = file ? await uploadApkFile(file, token, product.id) : undefined
+      const form = new FormData()
+      form.set('title', title); form.set('priceInr', price); form.set('isAvailable', String(available))
+      if (key && file) { form.set('pdfKey', key); form.set('fileName', file.name) }
+      const response = await fetch(`/api/admin/products/${encodeURIComponent(product.id)}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+      const body = await response.json().catch(() => null) as { product?: AdminProduct; error?: string } | null
+      if (!response.ok || !body?.product) throw new Error(body?.error || 'Could not save APK product settings')
+      onSaved(body.product); setFile(null); setMessage('Saved')
+    } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Could not save APK product') }
+    finally { setSaving(false) }
+  }
+  return <form onSubmit={(event) => void save(event)} className="surface-card rounded-2xl p-5">
+    <h2 className="font-display text-xl font-bold">APK product card</h2>
+    <p className="mt-1 text-xs text-zinc-400">Set its title and any whole-rupee price, including ₹0. APK files are uploaded in chunks, with a 10 GB per-file maximum.</p>
+    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <label className="text-xs text-zinc-300">Product title<input required minLength={2} maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" /></label>
+      <label className="text-xs text-zinc-300">Price (₹)<input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" /></label>
+      <label className="text-xs text-zinc-300 sm:col-span-2">APK file {product?.has_pdf ? `· current: ${product.file_name || 'uploaded APK'}` : '· required before it goes live'}<input type="file" accept=".apk,application/vnd.android.package-archive,application/zip,application/octet-stream" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-white/15 bg-black/50 px-2 py-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-white" /><span className="mt-1 block text-zinc-500">Check that you trust the APK and its permissions before publishing it.</span></label>
+    </div>
+    <label className="mt-4 inline-flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show APK card in the store</label>
+    <div className="mt-4 flex items-center gap-3"><button type="submit" disabled={saving} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-rose-700 px-4 py-2 text-sm font-bold disabled:opacity-50">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Save APK settings</button>{message ? <p role="status" className={`text-xs ${message === 'Saved' ? 'text-emerald-300' : 'text-rose-300'}`}>{message}</p> : null}</div>
+  </form>
 }
 
 function SpecialOfferEditor({ offer, token, onSaved, onRemoved }: {
@@ -405,7 +480,7 @@ function SpecialOfferEditor({ offer, token, onSaved, onRemoved }: {
           <span className="mt-1 block text-[11px] text-zinc-500">PNG, JPG, or WebP · up to 8 MB</span>
         </label>
         <label className="text-xs text-zinc-300">Platform fee (₹)
-          <input type="number" min={1} max={100000} step={1} required value={fee} onChange={(event) => setFee(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2.5 text-sm text-white" />
+          <input type="number" min="0" step={1} required value={fee} onChange={(event) => setFee(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2.5 text-sm text-white" />
         </label>
         <label className="inline-flex items-center gap-2 self-end pb-2 text-xs text-zinc-300">
           <input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} /> Show offer on website
@@ -758,7 +833,7 @@ function StoreAdminPage() {
           {token ? <button type="button" onClick={signOut} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-300">Sign out</button> : null}
         </div>
 
-        {setup ? (
+        {setup && !token ? (
           <section aria-label="Backend setup status" className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-zinc-300">Backend setup</p>
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
@@ -796,6 +871,7 @@ function StoreAdminPage() {
                 ['orders', 'Orders'],
                 ['data', 'Store data'],
                 ['special-sensi', 'Special Sensi'],
+                ['apk', 'APK product'],
                 ['offers', 'Special offers'],
                 ['website', 'Website controls'],
                 ['earnings', 'Earnings'],
@@ -809,9 +885,9 @@ function StoreAdminPage() {
             <div className="min-w-0">
             {activeSection === 'data' ? <div className="surface-card mb-6 rounded-2xl p-5">
               <h2 className="font-display text-xl font-bold">Products, prices & PDFs</h2>
-              <p className="mt-1 mb-4 text-xs text-zinc-400">Upload a PDF and mark a Coming Soon item available to add it to the store. PDF prices cannot go below ₹50; the generator cannot go below ₹30.</p>
+              <p className="mt-1 mb-4 text-xs text-zinc-400">Upload a PDF and mark a Coming Soon item available. Set any whole-rupee price, including ₹0.</p>
               <div className="space-y-3">
-                {products.map((product) => (
+                {products.filter((product) => product.kind !== 'apk').map((product) => (
                   <ProductEditor
                     key={product.id}
                     product={product}
@@ -823,6 +899,7 @@ function StoreAdminPage() {
               </div>
             </div> : null}
             {activeSection === 'special-sensi' ? <SpecialSensiEditor token={token} /> : null}
+            {activeSection === 'apk' ? <ApkProductEditor product={products.find((product) => product.kind === 'apk')} token={token} onSaved={(updated) => setProducts((current) => current.map((item) => item.id === updated.id ? updated : item))} /> : null}
             {activeSection === 'offers' ? <SpecialOffersAdmin token={token} /> : null}
             {activeSection === 'earnings' ? <div className="mb-6 space-y-4">
               <div role="tablist" aria-label="Earnings view" className="surface-card grid grid-cols-2 gap-2 rounded-xl p-2">

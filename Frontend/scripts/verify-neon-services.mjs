@@ -1,5 +1,5 @@
 import { Agent as HttpsAgent } from 'node:https'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { neon } from '@neondatabase/serverless'
 import WebSocket from 'ws'
@@ -43,11 +43,11 @@ let subscription
 try {
   const [ready] = await sql`SELECT 1 AS ready`
   if (ready?.ready !== 1) throw new Error('Postgres SELECT 1 returned an unexpected result')
-  const { authenticateAdminPassword, createOrder, ensureOrderSchema, getOrderForCustomer, getPublicProducts, isAdminRequest, reviewOrder } = await import('../src/server/orders.ts')
+  const { authenticateAdminPassword, ensureOrderSchema, getOrderForCustomer, getPublicProducts, isAdminRequest, reviewOrder } = await import('../src/server/orders.ts')
   await ensureOrderSchema()
   const products = await getPublicProducts()
-  if (!products.some((product) => product.id === 'android-4gb' && !product.is_available)) {
-    throw new Error('The Coming Soon product defaults were not seeded')
+  if (!products.some((product) => product.id === 'android-4gb') || !products.some((product) => product.id === 'apk-app' && product.kind === 'apk')) {
+    throw new Error('The product defaults or APK product type were not seeded')
   }
   console.log('PASS Postgres: pooled connection, product settings, and order schema are reachable.')
 
@@ -68,11 +68,18 @@ try {
   }
   console.log(`PASS Object Storage: private PDF HEAD/GET verified (${bytes.byteLength} bytes).`)
 
-  order = await createOrder({
-    product: 'brazilian',
-    customerName: 'Verification User',
-    idempotencyKey: randomBytes(32).toString('hex'),
-  })
+  const accessToken = randomBytes(32).toString('hex')
+  const id = `SS-VERIFY-${randomBytes(6).toString('hex').toUpperCase()}`
+  await sql`INSERT INTO sensi_orders (
+    id, product, product_title, customer_name, pdf_key, amount_inr, status,
+    access_token_hash, idempotency_key_hash, payment_proof_key, payment_proof_mime,
+    payment_proof_status, payment_proof_uploaded_at
+  ) VALUES (
+    ${id}, 'brazilian', 'Verification order', 'Verification User', 'products/Brazilian-Sensi-Pack.pdf', 1, 'pending',
+    ${createHash('sha256').update(accessToken).digest('hex')}, ${createHash('sha256').update(randomBytes(32)).digest('hex')},
+    ${`payment-proofs/${id}/verification.png`}, 'image/png', 'manual_review', now()
+  )`
+  order = { id, accessToken }
   const realtime = createRealtime({ secret: process.env.NEON_REALTIME_SECRET, db: databaseName })
   const query = rawSql(`SELECT id, status FROM sensi_orders WHERE id = $1`, [order.id])
   const sealedQuery = await realtime.seal({ query })
