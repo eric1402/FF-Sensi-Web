@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowLeft, CheckCircle2, ExternalLink, LoaderCircle, Lock, Smartphone } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Download, ExternalLink, LoaderCircle, Lock, Smartphone, Upload } from 'lucide-react'
 import { Navbar } from '../components/Navbar'
 import { Footer } from '../components/Footer'
 import { readOrderSession, type OrderSession } from '../lib/orderSession'
@@ -14,7 +14,14 @@ interface OrderSnapshot {
   productTitle?: string
   amount_inr: number
   status: 'pending' | 'paid' | 'rejected'
+  redirectUrl?: string
   generated_profile?: Record<string, unknown> | null
+  has_payment_proof?: boolean
+  payment_proof_status?: 'manual_review' | 'checking' | 'passed' | 'flagged' | 'error' | null
+  payment_proof_reason?: string | null
+  payment_proof_uploaded_at?: string | null
+  payment_proof_attempts?: number
+  payment_reference?: string | null
 }
 
 const sliderLabels: Record<string, string> = {
@@ -26,6 +33,25 @@ const sliderLabels: Record<string, string> = {
   freeLook: 'Free Look',
 }
 
+async function compressProofForUpload(file: File) {
+  if (file.size < 1_200_000 || !('createImageBitmap' in window)) return file
+  try {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) { bitmap.close(); return file }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    const compressed = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.84))
+    if (!compressed || compressed.size >= file.size) return file
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'payment-screenshot'
+    return new File([compressed], `${baseName}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified })
+  } catch { return file }
+}
+
 function CheckoutPage() {
   const { orderId } = Route.useParams()
   const [session, setSession] = useState<OrderSession | null>(null)
@@ -34,20 +60,44 @@ function CheckoutPage() {
   const [generationError, setGenerationError] = useState('')
   const [generating, setGenerating] = useState(false)
   const [generationRetry, setGenerationRetry] = useState(0)
+  const [qrDownloadError, setQrDownloadError] = useState('')
+  const [proofFile, setProofFile] = useState<File | null>(null)
+  const [proofUploading, setProofUploading] = useState(false)
+  const [proofMessage, setProofMessage] = useState('')
+  const [proofError, setProofError] = useState('')
+  const [offerRedirectUrl, setOfferRedirectUrl] = useState('')
+  const [countdownNow, setCountdownNow] = useState(Date.now())
+  const [upiLaunched, setUpiLaunched] = useState(() => typeof window !== 'undefined' && sessionStorage.getItem(`sensistore:upi-opened:${orderId}`) === '1')
+  const qrRef = useRef<SVGSVGElement | null>(null)
   const generateStarted = useRef(false)
   const generationFailed = useRef(false)
+  const offerRedirectStarted = useRef(false)
 
-  useEffect(() => setSession(readOrderSession(orderId)), [orderId])
+  useEffect(() => {
+    setSession(readOrderSession(orderId))
+    setUpiLaunched(sessionStorage.getItem(`sensistore:upi-opened:${orderId}`) === '1')
+  }, [orderId])
+  useEffect(() => {
+    if (order?.status !== 'pending' || order.payment_proof_status !== 'manual_review' || !order.payment_proof_uploaded_at) return
+    setCountdownNow(Date.now())
+    const timer = window.setInterval(() => setCountdownNow(Date.now()), 1_000)
+    return () => window.clearInterval(timer)
+  }, [order?.id, order?.status, order?.payment_proof_status, order?.payment_proof_uploaded_at])
   useEffect(() => {
     generateStarted.current = false
     generationFailed.current = false
+    offerRedirectStarted.current = false
+    setOfferRedirectUrl('')
     setGenerationError('')
   }, [orderId])
 
   useEffect(() => {
     if (!session) return
     let active = true
+    let updating = false
     const update = async () => {
+      if (updating) return
+      updating = true
       try {
         const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
           headers: { authorization: `Bearer ${session.accessToken}` },
@@ -58,7 +108,33 @@ function CheckoutPage() {
         if (!active) return
         setError('')
         setOrder(body)
+        if (body.status !== 'pending') {
+          sessionStorage.removeItem(`sensistore:upi-opened:${orderId}`)
+          setUpiLaunched(false)
+        }
+        if (body.status === 'paid' && body.product.startsWith('offer-') && !offerRedirectStarted.current) {
+          if (!body.redirectUrl) {
+            setError('This approved offer has no Flipkart link. Please contact the store owner.')
+          } else {
+            const destination = new URL(body.redirectUrl)
+            const host = destination.hostname.toLowerCase()
+            if (destination.protocol === 'https:' && (host === 'flipkart.com' || host.endsWith('.flipkart.com') || host === 'fkrt.it')) {
+              offerRedirectStarted.current = true
+              setOfferRedirectUrl(destination.toString())
+              const checkoutUrl = window.location.href
+              window.location.replace(destination.toString())
+              window.setTimeout(() => {
+                if (document.visibilityState === 'visible' && window.location.href === checkoutUrl) {
+                  setError('Flipkart did not open automatically. Tap “Open Flipkart” below.')
+                }
+              }, 2500)
+              return
+            }
+            setError('This offer link is invalid. Please contact the store owner.')
+          }
+        }
         if (body.status === 'paid' && body.product !== 'generator') {
+          if (body.product.startsWith('offer-')) return
           window.location.replace(`/download/${encodeURIComponent(orderId)}`)
           return
         }
@@ -83,20 +159,109 @@ function CheckoutPage() {
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : 'Could not check this order')
       } finally {
+        updating = false
         if (active) setGenerating(false)
       }
     }
 
     void update()
-    const timer = window.setInterval(() => void update(), 5_000)
+    const timer = window.setInterval(() => void update(), 4_000)
     return () => {
       active = false
       window.clearInterval(timer)
     }
   }, [orderId, session, generationRetry])
 
+  const uploadProof = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!session || !proofFile) {
+      setProofError('Choose a screenshot of the completed UPI payment first.')
+      return
+    }
+    setProofUploading(true)
+    setProofError('')
+    setProofMessage('Uploading screenshot securely…')
+    try {
+      const optimizedProof = await compressProofForUpload(proofFile)
+      const form = new FormData()
+      form.set('proof', optimizedProof)
+      const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment-proof`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${session.accessToken}` },
+        body: form,
+      })
+      const result = await response.json() as { proofStatus?: string; proofReason?: string; error?: string }
+      if (!response.ok) throw new Error(result.error || 'Could not upload screenshot')
+      setProofMessage(result.proofReason || 'Screenshot received')
+      setProofFile(null)
+      const input = document.getElementById('payment-proof-file') as HTMLInputElement | null
+      if (input) input.value = ''
+      const status = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+        headers: { authorization: `Bearer ${session.accessToken}` }, cache: 'no-store',
+      })
+      if (status.ok) setOrder(await status.json() as OrderSnapshot)
+    } catch (reason) {
+      setProofError(reason instanceof Error ? reason.message : 'Could not upload screenshot')
+      setProofMessage('')
+    } finally {
+      setProofUploading(false)
+    }
+  }
+
   const generated = order?.generated_profile
   const isPaid = order?.status === 'paid'
+  const proofElapsed = order?.payment_proof_uploaded_at ? Math.max(0, countdownNow - new Date(order.payment_proof_uploaded_at).getTime()) : 0
+  const tenMinuteWait = Math.max(0, 10 * 60_000 - proofElapsed)
+  const autoRejectWait = Math.max(0, 15 * 60_000 - proofElapsed)
+  const formatCountdown = (milliseconds: number) => {
+    const seconds = Math.ceil(milliseconds / 1_000)
+    return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+  }
+
+  const downloadPaymentQr = () => {
+    const svg = qrRef.current
+    if (!svg) return
+    setQrDownloadError('')
+    const svgBlob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml;charset=utf-8' })
+    const svgUrl = URL.createObjectURL(svgBlob)
+    const image = new Image()
+    image.onload = () => {
+      const viewBox = svg.viewBox.baseVal
+      const scale = 3
+      const canvas = document.createElement('canvas')
+      canvas.width = (viewBox.width || 240) * scale
+      canvas.height = (viewBox.height || 240) * scale
+      const context = canvas.getContext('2d')
+      if (!context) {
+        URL.revokeObjectURL(svgUrl)
+        setQrDownloadError('Could not prepare the QR image. Press and hold the QR to save it.')
+        return
+      }
+      context.fillStyle = '#ffffff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      canvas.toBlob((png) => {
+        URL.revokeObjectURL(svgUrl)
+        if (!png) {
+          setQrDownloadError('Could not prepare the QR image. Press and hold the QR to save it.')
+          return
+        }
+        const pngUrl = URL.createObjectURL(png)
+        const link = document.createElement('a')
+        link.href = pngUrl
+        link.download = `SensiStore-${orderId}-UPI.png`
+        document.body.append(link)
+        link.click()
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000)
+      }, 'image/png')
+    }
+    image.onerror = () => {
+      URL.revokeObjectURL(svgUrl)
+      setQrDownloadError('Could not prepare the QR image. Press and hold the QR to save it.')
+    }
+    image.src = svgUrl
+  }
 
   return (
     <div className="min-h-screen bg-[#060608] text-[#f8fafc]">
@@ -130,7 +295,13 @@ function CheckoutPage() {
                   <p className="flex items-center gap-2 font-semibold text-emerald-200">
                     <CheckCircle2 className="h-5 w-5" aria-hidden="true" /> Payment approved
                   </p>
-                  {session.product === 'generator' ? (
+                  {session.product.startsWith('offer-') ? (
+                    <div className="mt-4">
+                      <p className="text-sm text-zinc-200">Your platform fee is approved. Opening your Flipkart product…</p>
+                      {offerRedirectUrl ? <a href={offerRedirectUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-rose-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-600">Open Flipkart <ExternalLink className="h-4 w-4" aria-hidden="true" /></a> : null}
+                      {error ? <p role="status" className="mt-2 text-xs text-amber-200">{error}</p> : null}
+                    </div>
+                  ) : session.product === 'generator' ? (
                     generated ? (
                       <div className="mt-4">
                         <p className="text-sm text-zinc-200">Your device sensitivity baseline is ready (0–200 scale).</p>
@@ -182,21 +353,81 @@ function CheckoutPage() {
               ) : (
                 <>
                   <div className="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm leading-relaxed text-amber-100">
-                    <p className="font-semibold">After you pay, keep this page open.</p>
-                    <p className="mt-1">No UTR or screenshot is needed. The store owner will verify the payment and approve the order; this page updates automatically.</p>
+                    <p className="font-semibold">After paying, return here and upload the payment success screenshot.</p>
+                    <p className="mt-1">Screenshot is required before the store owner can approve. The screenshot is reviewed by the store owner; it is never approved automatically. Keep this page open for live updates.</p>
                   </div>
-                  <a
-                    href={session.upiUrl}
-                    className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#e11d48] px-6 py-3.5 text-sm font-bold text-white shadow-[0_0_26px_rgba(225,29,72,0.35)] transition-colors hover:bg-[#ff2e4c]"
-                  >
-                    <Smartphone className="h-4 w-4" aria-hidden="true" />
-                    Open UPI app and pay ₹{session.amountInr}
-                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                  </a>
-                  <div className="mx-auto mt-6 hidden w-fit rounded-xl bg-white p-3 sm:block">
-                    <QRCodeSVG value={session.upiUrl} size={188} level="H" includeMargin />
-                  </div>
-                  <p className="mt-2 hidden text-center text-xs text-zinc-500 sm:block">Scan with a UPI app on another device.</p>
+                  <form onSubmit={(event) => void uploadProof(event)} className="mt-4 max-w-2xl rounded-xl border border-rose-400/50 bg-gradient-to-br from-rose-500/[0.14] via-[#111116] to-[#111116] p-3.5 shadow-[0_0_24px_rgba(244,63,94,0.12)] sm:p-4">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-300/30 bg-rose-500/15 text-rose-200">
+                        <Upload className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-rose-200">Required · Step 2</p>
+                        <label htmlFor="payment-proof-file" className="mt-0.5 block text-sm font-bold text-white">Upload payment screenshot</label>
+                        <p className="mt-0.5 text-[11px] text-zinc-400">Success screen showing ₹{session.amountInr} · max 4 MB</p>
+                      </div>
+                    </div>
+                    {order?.has_payment_proof && order.payment_proof_status === 'manual_review' ? (
+                      <div className="mt-3 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-2.5 text-xs text-emerald-100">
+                        Your screenshot is with the store owner for manual review. It has not been approved yet.
+                        <p className="mt-1.5 font-semibold text-emerald-50">
+                          {tenMinuteWait > 0 ? `Please wait up to 10 minutes · ${formatCountdown(tenMinuteWait)}` : autoRejectWait > 0 ? `Still waiting? Final review window · auto-reject in ${formatCountdown(autoRejectWait)}` : 'Review window ended · updating order status…'}
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <input id="payment-proof-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { setProofFile(event.target.files?.[0] ?? null); setProofError(''); setProofMessage('') }} className="mt-3 block w-full cursor-pointer rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-zinc-300 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2.5 file:py-1.5 file:font-semibold file:text-white" />
+                        <button type="submit" disabled={!proofFile || proofUploading || (order?.payment_proof_attempts ?? 0) >= 3} className="mt-2 inline-flex min-h-10 w-full justify-center items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(225,29,72,0.25)] transition-colors hover:bg-rose-500 disabled:opacity-50 sm:w-auto">
+                          {proofUploading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />}
+                          {proofUploading ? 'Uploading screenshot…' : order?.has_payment_proof ? 'Upload another screenshot' : 'Upload screenshot for review'}
+                        </button>
+                      </>
+                    )}
+                    {proofMessage ? <p role="status" className="mt-3 text-xs text-emerald-200">{proofMessage}</p> : null}
+                    {proofError ? <p role="alert" className="mt-3 text-xs text-rose-200">{proofError}</p> : null}
+                    {order?.has_payment_proof && order.payment_proof_status && order.payment_proof_status !== 'manual_review' ? <p className="mt-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.08] p-2 text-[11px] text-amber-100">{order.payment_proof_reason || 'Upload a new screenshot for manual review.'}</p> : null}
+                  </form>
+                  {order?.has_payment_proof || proofUploading ? (
+                    <div className="mt-6 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] p-4">
+                      <p className="flex items-center gap-2 text-sm font-semibold text-emerald-100"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Payment screenshot submitted</p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-300">Don’t make another payment for this order. Check your UPI history if you’re unsure whether the first payment succeeded; the store owner will review your screenshot here.</p>
+                    </div>
+                  ) : upiLaunched ? (
+                    <div className="mt-6 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] p-4">
+                      <p className="flex items-center gap-2 text-sm font-semibold text-emerald-100"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />UPI app opened for this order</p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-300">Come back here and upload your payment screenshot. Don’t pay again if your UPI app shows a successful debit.</p>
+                      <button type="button" onClick={() => {
+                        if (!window.confirm('Check your UPI transaction history first. Confirm the previous payment failed and no money was deducted before retrying.')) return
+                        sessionStorage.removeItem(`sensistore:upi-opened:${orderId}`)
+                        setUpiLaunched(false)
+                      }} className="mt-3 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-zinc-200">Payment failed? Enable one retry</button>
+                    </div>
+                  ) : (
+                    <a
+                      href={session.upiUrl}
+                      onClick={() => {
+                        sessionStorage.setItem(`sensistore:upi-opened:${orderId}`, '1')
+                        setUpiLaunched(true)
+                      }}
+                      className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#e11d48] px-6 py-3.5 text-sm font-bold text-white shadow-[0_0_26px_rgba(225,29,72,0.35)] transition-colors hover:bg-[#ff2e4c]"
+                    >
+                      <Smartphone className="h-4 w-4" aria-hidden="true" />
+                      Open UPI app and pay ₹{session.amountInr}
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    </a>
+                  )}
+                  {order?.has_payment_proof || proofUploading || upiLaunched ? null : <div className="mt-6 rounded-xl border border-white/10 bg-black/25 p-4 text-center">
+                    <h2 className="font-semibold text-white">UPI app declined the payment?</h2>
+                    <p className="mt-1 text-sm text-zinc-300">Try another UPI app, or scan this order QR. On this phone, download the QR and choose it from your UPI app’s gallery scanner if supported.</p>
+                    <div className="mx-auto mt-4 w-fit rounded-xl bg-white p-3">
+                      <QRCodeSVG ref={qrRef} value={session.upiUrl} size={240} level="H" includeMargin />
+                    </div>
+                    <button type="button" onClick={downloadPaymentQr} className="mx-auto mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10">
+                      <Download className="h-4 w-4" aria-hidden="true" /> Download QR to phone
+                    </button>
+                    {qrDownloadError ? <p role="status" className="mt-2 text-xs text-amber-200">{qrDownloadError}</p> : null}
+                    <p className="mt-3 text-xs text-zinc-500">QR includes this order’s amount and reference. Scan it from another device, or save it and import it in your UPI app.</p>
+                  </div>}
                   <p className="mt-3 flex items-center justify-center gap-2 text-center text-xs text-zinc-400">
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" /> Order stays locked until the owner approves payment.
                   </p>

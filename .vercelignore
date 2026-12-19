@@ -1,0 +1,14 @@
+backend/
+.env
+.env.*
+*.local
+.neon
+.vercel/
+Frontend/.env
+Frontend/.env.*
+Frontend/*.local
+Frontend/.neon
+Frontend/node_modules/
+Frontend/.output/
+Frontend/.vercel/
+Frontend/dist/

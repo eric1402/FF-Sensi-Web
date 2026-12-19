@@ -16,7 +16,7 @@ export function Hero() {
       {/* Background Hero Artwork */}
       <div className="pointer-events-none absolute inset-0 -z-10">
         <img
-          src="/images/hero-sensi.jpg"
+          src="/images/hero-sensi.webp"
           alt="Crimson-lit obsidian gaming smartphone held with geometric targeting reticle arcs"
           fetchPriority="high"
           loading="eager"

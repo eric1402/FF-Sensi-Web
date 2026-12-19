@@ -10,8 +10,13 @@ export const Route = createFileRoute('/api/orders/$orderId')({
         try {
           const order = await getOrderForCustomer(params.orderId, token)
           if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
-          const { pdf_key: _privatePdfKey, product_title, ...publicOrder } = order
-          return Response.json({ ...publicOrder, productTitle: product_title }, { headers: { 'cache-control': 'no-store' } })
+          const { pdf_key: _privatePdfKey, product_title, redirect_url, status, ...publicOrder } = order
+          return Response.json({
+            ...publicOrder,
+            status,
+            productTitle: product_title,
+            ...(status === 'paid' && String(order.product).startsWith('offer-') && redirect_url ? { redirectUrl: redirect_url } : {}),
+          }, { headers: { 'cache-control': 'no-store' } })
         } catch {
           return Response.json({ error: 'Could not check payment status' }, { status: 503 })
         }

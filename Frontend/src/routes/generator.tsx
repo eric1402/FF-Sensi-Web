@@ -11,8 +11,9 @@ import { Navbar } from '../components/Navbar'
 import { Footer } from '../components/Footer'
 import { InfoModal } from '../components/InfoModal'
 import { GENERATOR_PRICE_INR, type PolicyDocument } from '../data/sensistore'
-import { saveOrderSession } from '../lib/orderSession'
+import { clearOrderRequestKey, getOrCreateOrderRequestKey, saveOrderSession } from '../lib/orderSession'
 import { fetchStoreProducts } from '../lib/storeProducts'
+import { fetchStoreHoursStatus, type StoreHoursStatus } from '../lib/storeHours'
 
 export const Route = createFileRoute('/generator')({
   component: DeviceSensiGeneratorPage,
@@ -45,6 +46,8 @@ const SLIDER_SLOTS = [
 
 function DeviceSensiGeneratorPage() {
   const [generatorPrice, setGeneratorPrice] = useState(GENERATOR_PRICE_INR)
+  const [storeHours, setStoreHours] = useState<StoreHoursStatus | null>(null)
+  const [customerName, setCustomerName] = useState('')
   const [deviceModel, setDeviceModel] = useState('')
   const [platform, setPlatform] = useState<PlatformType>('android')
   const [ram, setRam] = useState<RamOption>('6GB')
@@ -60,11 +63,24 @@ function DeviceSensiGeneratorPage() {
       const generator = products.find((product) => product.id === 'generator')
       if (generator) setGeneratorPrice(generator.price_inr)
     }).catch(() => undefined)
+    const refreshHours = () => void fetchStoreHoursStatus().then(setStoreHours).catch(() => setStoreHours(null))
+    refreshHours()
+    const timer = window.setInterval(refreshHours, 30_000)
+    return () => window.clearInterval(timer)
   }, [])
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!storeHours?.isOpen) {
+      setOrderError(storeHours?.message ?? 'Could not check store hours. Try again shortly.')
+      return
+    }
     const trimmed = deviceModel.trim()
+    const normalizedName = customerName.trim()
+    if (normalizedName.length < 2 || normalizedName.length > 80) {
+      setOrderError('Enter the payer name shown in your UPI transaction (2–80 characters).')
+      return
+    }
     if (!trimmed) {
       setErrorText(
         'Please enter your phone model (e.g., Redmi Note 13 Pro or iPhone 15).'
@@ -75,17 +91,22 @@ function DeviceSensiGeneratorPage() {
     setOrderError(null)
     setIsStartingOrder(true)
     try {
+      const requestKeyId = JSON.stringify([normalizedName.toLocaleLowerCase(), trimmed.toLocaleLowerCase(), platform, ram, refreshRate, playStyle])
+      const idempotencyKey = getOrCreateOrderRequestKey(requestKeyId)
       const response = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           product: 'generator',
+          customerName: normalizedName,
+          idempotencyKey,
           deviceProfile: { deviceModel: trimmed, platform, ram, refreshRate, playStyle },
         }),
       })
       const order = await response.json()
       if (!response.ok) throw new Error(order.error || 'Could not start payment')
       saveOrderSession(order)
+      clearOrderRequestKey(idempotencyKey)
       window.location.assign(`/checkout/${encodeURIComponent(order.id)}`)
     } catch (reason) {
       setOrderError(reason instanceof Error ? reason.message : 'Could not start payment. Try again shortly.')
@@ -167,6 +188,14 @@ function DeviceSensiGeneratorPage() {
               </div>
 
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+                <p aria-live="polite" className={`rounded-lg border px-3 py-2 text-xs font-semibold ${storeHours?.isOpen ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200' : 'border-amber-500/25 bg-amber-500/10 text-amber-200'}`}>
+                  {storeHours?.message ?? 'Checking today’s order hours…'}
+                </p>
+                <div>
+                  <label htmlFor="buyer-name" className="block text-sm font-semibold text-zinc-200">Payer name on your UPI transaction</label>
+                  <input id="buyer-name" type="text" autoComplete="name" minLength={2} maxLength={80} value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Name shown by your UPI app" className="mt-2 w-full rounded-xl border border-white/15 bg-[#09090d] px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff2e4c] focus:outline-none" />
+                  <p className="mt-1.5 text-xs text-zinc-500">Enter the payer/account name that will appear in your UPI transaction so the admin can match your payment. Never enter your UPI PIN or OTP.</p>
+                </div>
                 <div>
                   <label
                     htmlFor="device-model-input"
@@ -310,12 +339,11 @@ function DeviceSensiGeneratorPage() {
 
                 <button
                   type="submit"
-                  aria-haspopup="dialog"
-                  disabled={isStartingOrder}
+                  disabled={isStartingOrder || !storeHours?.isOpen || customerName.trim().length < 2}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e11d48] px-6 py-3.5 text-sm font-bold text-white shadow-[0_0_26px_rgba(225,29,72,0.35)] transition-colors hover:bg-[#ff2e4c] disabled:cursor-wait disabled:opacity-60"
                 >
                   <Lock className="h-4 w-4" aria-hidden="true" />
-                  {isStartingOrder ? 'Preparing secure UPI payment…' : `Pay ₹${generatorPrice} & Generate Sensi`}
+                  {isStartingOrder ? 'Preparing secure UPI payment…' : storeHours?.isOpen ? `Pay ₹${generatorPrice} & Generate Sensi` : 'Come back at 11:00 AM'}
                 </button>
                 {orderError ? <p role="alert" className="text-center text-xs font-medium text-rose-400">{orderError}</p> : null}
                 <p className="text-center text-[11px] text-zinc-400">
@@ -331,7 +359,7 @@ function DeviceSensiGeneratorPage() {
             >
               <div className="relative aspect-video w-full overflow-hidden border-b border-white/10 bg-black">
                 <img
-                  src="/images/thumb-device-generator.jpg"
+                  src="/images/thumb-device-generator.webp"
                   alt="Matte-black smartphone centered on glowing crimson calibration rings and circuit traces"
                   loading="eager"
                   decoding="async"

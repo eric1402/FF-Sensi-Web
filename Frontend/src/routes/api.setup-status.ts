@@ -10,7 +10,6 @@ export const Route = createFileRoute('/api/setup-status')({
         const databaseConfigured = Boolean(process.env.DATABASE_URL)
         const upiConfigured = /^[^\s@]+@[^\s@]+$/.test(process.env.UPI_VPA?.trim() ?? '')
         const adminConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_TOKEN && process.env.ADMIN_TOKEN.length >= 32)
-        const aiConfigured = Boolean(process.env.GEMINI_API_KEY)
         let databaseReachable = false
         if (databaseConfigured) {
           databaseReachable = await Promise.race([
@@ -27,7 +26,7 @@ export const Route = createFileRoute('/api/setup-status')({
         const realtimeConfigured = Boolean(process.env.NEON_REALTIME_URL && process.env.NEON_REALTIME_SECRET)
 
         return Response.json(
-          { databaseConfigured, databaseReachable, upiConfigured, adminConfigured, aiConfigured, objectStorageConfigured, realtimeConfigured, pdfAvailable },
+          { databaseConfigured, databaseReachable, upiConfigured, adminConfigured, objectStorageConfigured, realtimeConfigured, pdfAvailable },
           { headers: { 'cache-control': 'no-store' } },
         )
       },

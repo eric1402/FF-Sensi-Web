@@ -1,4 +1,5 @@
 import { Agent as HttpsAgent } from 'node:https'
+import { randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { neon } from '@neondatabase/serverless'
 import WebSocket from 'ws'
@@ -67,7 +68,11 @@ try {
   }
   console.log(`PASS Object Storage: private PDF HEAD/GET verified (${bytes.byteLength} bytes).`)
 
-  order = await createOrder({ product: 'brazilian' })
+  order = await createOrder({
+    product: 'brazilian',
+    customerName: 'Verification User',
+    idempotencyKey: randomBytes(32).toString('hex'),
+  })
   const realtime = createRealtime({ secret: process.env.NEON_REALTIME_SECRET, db: databaseName })
   const query = rawSql(`SELECT id, status FROM sensi_orders WHERE id = $1`, [order.id])
   const sealedQuery = await realtime.seal({ query })

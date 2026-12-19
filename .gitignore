@@ -51,3 +51,5 @@ coverage/
 # Misc
 *.pem
 .cta.json
+.vercel
+.env*

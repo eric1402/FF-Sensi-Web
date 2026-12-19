@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { createRealtimeClient } from '@neon/realtime/client'
-import { Check, FileUp, LoaderCircle, LockKeyhole, RefreshCw, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, FileUp, LoaderCircle, LockKeyhole, RefreshCw, X, Store, LayoutDashboard, Package, SlidersHorizontal, Wallet } from 'lucide-react'
 
 export const Route = createFileRoute('/store-admin')({ component: StoreAdminPage })
 
@@ -9,10 +9,53 @@ interface AdminOrder {
   id: string
   product: string
   product_title?: string
+  customer_name?: string | null
   amount_inr: number
   status: 'pending' | 'paid' | 'rejected'
   device_profile: { deviceModel?: string; platform?: string; ram?: string } | null
   created_at: string
+  admin_archived_at: string | null
+  has_payment_proof?: boolean
+  payment_proof_status?: string | null
+  payment_proof_reason?: string | null
+  payment_proof_uploaded_at?: string | null
+  payment_proof_attempts?: number
+  payment_reference?: string | null
+}
+
+interface AdminSummary {
+  approved_order_count: number | string
+  approved_amount_inr: number | string
+  daily_earnings: AdminEarningDay[]
+}
+
+interface AdminEarningDay {
+  earning_date: string
+  approved_order_count: number | string
+  approved_amount_inr: number | string
+}
+
+interface AdminStoreHours {
+  opensAtMinute: number
+  closesAtMinute: number
+  manualMode: 'scheduled' | 'open' | 'closed'
+}
+
+type AdminSection = 'orders' | 'data' | 'special-sensi' | 'offers' | 'website' | 'earnings'
+type OrderFilter = 'pending' | 'needs-proof' | 'all' | 'paid' | 'rejected'
+
+function minutesToTime(value: number) {
+  return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
+}
+
+function timeToMinutes(value: string) {
+  const [hours, minutes] = value.split(':').map(Number)
+  return hours * 60 + minutes
+}
+
+function formatShortTimer(milliseconds: number) {
+  const seconds = Math.ceil(Math.max(0, milliseconds) / 1_000)
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 interface SetupStatus {
@@ -20,7 +63,6 @@ interface SetupStatus {
   databaseReachable: boolean
   upiConfigured: boolean
   adminConfigured: boolean
-  aiConfigured: boolean
   objectStorageConfigured: boolean
   realtimeConfigured: boolean
   pdfAvailable: boolean
@@ -34,6 +76,173 @@ interface AdminProduct {
   minimum_price_inr: number
   is_available: boolean
   has_pdf: boolean
+}
+
+interface AdminOffer {
+  id: string
+  title: string
+  product_url: string
+  image_url: string
+  platform_fee_inr: number
+  is_available: boolean
+}
+
+interface AdminSpecialSensi {
+  id: string
+  title: string
+  description: string
+  price_inr: number
+  is_available: boolean
+  has_pdf: boolean
+  has_image: boolean
+}
+
+async function readSpecialSensiResponse(response: Response) {
+  const raw = await response.text()
+  let body: { product?: AdminSpecialSensi; error?: string }
+  try { body = JSON.parse(raw) as { product?: AdminSpecialSensi; error?: string } }
+  catch {
+    throw new Error(`Server returned an invalid response (${response.status}). Please retry.`)
+  }
+  if (!response.ok || !body.product) throw new Error(body.error || 'Could not save Special Sensi')
+  return body.product
+}
+
+function SpecialSensiEditor({ token }: { token: string }) {
+  const [product, setProduct] = useState<AdminSpecialSensi | null>(null)
+  const [title, setTitle] = useState('Special Device Sensi')
+  const [description, setDescription] = useState('')
+  const [price, setPrice] = useState('30')
+  const [available, setAvailable] = useState(false)
+  const [pdf, setPdf] = useState<File | null>(null)
+  const [image, setImage] = useState<File | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    void fetch('/api/admin/special-sensi', { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' })
+      .then(async (response) => {
+        const body = await response.json() as { product?: AdminSpecialSensi; error?: string }
+        if (!response.ok || !body.product) throw new Error(body.error || 'Could not load settings')
+        setProduct(body.product)
+        setTitle(body.product.title)
+        setDescription(body.product.description)
+        setPrice(String(body.product.price_inr))
+        setAvailable(body.product.is_available)
+      }).catch((reason) => setMessage(reason instanceof Error ? reason.message : 'Could not load settings'))
+  }, [token])
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setSaving(true)
+    setMessage('')
+    try {
+      if (pdf && pdf.size > 10 * 1024 * 1024) throw new Error('PDF must be 10 MB or smaller.')
+      if (image && image.size > 3 * 1024 * 1024) throw new Error('Sensi screenshot must be 3 MB or smaller.')
+      let pdfKey: string | undefined
+      let imageKey: string | undefined
+      const uploadThroughStore = async (file: File, asset: 'pdf' | 'image') => {
+        setMessage(`Preparing secure ${asset === 'pdf' ? 'PDF' : 'screenshot'} upload…`)
+        const prepare = await fetch('/api/admin/special-sensi/upload', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ asset, contentType: file.type || (asset === 'pdf' ? 'application/pdf' : ''), size: file.size }),
+        })
+        const raw = await prepare.text()
+        let ticket: { sessionId?: string; chunkSize?: number; error?: string }
+        try { ticket = JSON.parse(raw) as typeof ticket }
+        catch { throw new Error(`Secure upload setup failed (${prepare.status}). Refresh and retry.`) }
+        if (!prepare.ok || !ticket.sessionId || !ticket.chunkSize) throw new Error(ticket.error || 'Could not prepare secure file upload.')
+        const sessionId = ticket.sessionId
+        const chunkSize = ticket.chunkSize
+        try {
+          const partCount = Math.ceil(file.size / chunkSize)
+          for (let partIndex = 0; partIndex < partCount; partIndex += 1) {
+            const partNumber = partIndex + 1
+            const chunk = file.slice(partIndex * chunkSize, Math.min(file.size, partNumber * chunkSize))
+            setMessage(`Uploading ${asset === 'pdf' ? 'PDF' : 'screenshot'} · part ${partNumber}/${partCount}…`)
+            let uploaded: Response | null = null
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+              try {
+                uploaded = await fetch('/api/admin/special-sensi/upload-part', {
+                  method: 'PUT',
+                  headers: {
+                    authorization: `Bearer ${token}`,
+                    'content-type': 'application/octet-stream',
+                    'x-special-sensi-session': sessionId,
+                    'x-special-sensi-part': String(partNumber),
+                  },
+                  body: chunk,
+                })
+                if (uploaded.ok || (uploaded.status !== 429 && uploaded.status < 500)) break
+                if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)))
+              } catch {
+                if (attempt === 2) throw new Error(`Upload connection interrupted on part ${partNumber}. Please retry.`)
+                await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)))
+              }
+            }
+            if (!uploaded?.ok) {
+              const raw = await uploaded?.text().catch(() => '') ?? ''
+              let body: { error?: string } | null = null
+              try { body = JSON.parse(raw) as { error?: string } } catch { /* keep a plain upload error */ }
+              throw new Error(body?.error || `Could not upload file part ${partNumber}. Please retry.`)
+            }
+          }
+          setMessage(`Finishing ${asset === 'pdf' ? 'PDF' : 'screenshot'} upload…`)
+          const finish = await fetch('/api/admin/special-sensi/upload-complete', {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, asset, contentType: file.type || (asset === 'pdf' ? 'application/pdf' : ''), size: file.size }),
+          })
+          const finishBody = await finish.json().catch(() => null) as { key?: string; error?: string } | null
+          if (!finish.ok || !finishBody?.key) throw new Error(finishBody?.error || 'Could not finish the file upload. Please retry.')
+          return finishBody.key
+        } catch (error) {
+          void fetch('/api/admin/special-sensi/upload-abort', {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId }),
+          }).catch(() => undefined)
+          throw error
+        }
+      }
+      if (pdf) pdfKey = await uploadThroughStore(pdf, 'pdf')
+      if (image) imageKey = await uploadThroughStore(image, 'image')
+      setMessage('Saving product settings…')
+      const response = await fetch('/api/admin/special-sensi', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ title, description, priceInr: Number(price), isAvailable: available, ...(pdfKey ? { pdfKey } : {}), ...(imageKey ? { imageKey } : {}) }),
+      })
+      const saved = await readSpecialSensiResponse(response)
+      setProduct(saved)
+      setTitle(saved.title)
+      setDescription(saved.description)
+      setPrice(String(saved.price_inr))
+      setAvailable(saved.is_available)
+      setPdf(null)
+      setImage(null)
+      setMessage('Special Sensi saved.')
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not save the product')
+    } finally { setSaving(false) }
+  }
+
+  return <form onSubmit={(event) => void save(event)} className="surface-card mb-6 rounded-2xl p-5 sm:p-6">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-300">Custom product card</p><h2 className="font-display mt-1 text-xl font-bold">Special Sensi · Device Settings</h2><p className="mt-1 text-sm text-zinc-400">Edit the customer facing card, PDF, and preview image. Buyers get the PDF only after you approve their uploaded payment screenshot.</p></div>
+      <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${available ? 'bg-emerald-500/15 text-emerald-200' : 'bg-zinc-500/15 text-zinc-300'}`}>{available ? 'LIVE' : 'HIDDEN'}</span>
+    </div>
+    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <label className="text-sm font-medium text-zinc-200">Card title<input value={title} maxLength={100} required onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" /></label>
+      <label className="text-sm font-medium text-zinc-200">Price (₹ · minimum 30)<input type="number" min={30} max={100000} step={1} required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" /></label>
+      <label className="text-sm font-medium text-zinc-200 sm:col-span-2">Description<textarea value={description} required minLength={5} maxLength={1200} rows={4} onChange={(event) => setDescription(event.target.value)} className="mt-2 w-full resize-y rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" placeholder="Describe included phone models, RAM, refresh rate, and what the buyer receives." /></label>
+      <label className="text-sm font-medium text-zinc-200">Sensi PDF {product?.has_pdf ? '(uploaded · choose to replace)' : '(required to go live)'}<input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] ?? null)} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 p-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:font-semibold file:text-white" /><span className="mt-1 block text-[11px] text-zinc-500">Secure upload · PDF up to 10 MB</span></label>
+      <label className="text-sm font-medium text-zinc-200">Sensi screenshot / card image {product?.has_image ? '(uploaded · choose to replace)' : '(required to go live)'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 p-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:font-semibold file:text-white" /><span className="mt-1 block text-[11px] text-zinc-500">PNG, JPEG, or WebP · up to 3 MB</span></label>
+    </div>
+    <label className="mt-4 flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 p-3 text-sm text-zinc-200"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show this product card on the store and allow orders</label>
+    <div className="mt-4 flex flex-wrap items-center gap-3"><button type="submit" disabled={saving || !title.trim() || description.trim().length < 5} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-rose-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Save Special Sensi</button>{message ? <p role="status" className={`text-sm ${message.includes('saved') ? 'text-emerald-300' : 'text-rose-300'}`}>{message}</p> : null}</div>
+  </form>
 }
 
 function ProductEditor({ product, token, onSaved }: { product: AdminProduct; token: string; onSaved: (product: AdminProduct) => void }) {
@@ -76,7 +285,7 @@ function ProductEditor({ product, token, onSaved }: { product: AdminProduct; tok
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold text-white">{product.title}</h3>
-          <p className="mt-1 text-xs text-zinc-500">{product.kind === 'pdf' ? product.has_pdf ? 'PDF uploaded' : 'PDF not uploaded' : 'AI generator'} · minimum ₹{product.minimum_price_inr}</p>
+          <p className="mt-1 text-xs text-zinc-500">{product.kind === 'pdf' ? product.has_pdf ? 'PDF uploaded' : 'PDF not uploaded' : 'Device sensitivity service'} · minimum ₹{product.minimum_price_inr}</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase ${product.is_available ? 'bg-emerald-500/15 text-emerald-200' : 'bg-amber-500/15 text-amber-200'}`}>
           {product.is_available ? 'Live' : 'Coming soon'}
@@ -92,7 +301,7 @@ function ProductEditor({ product, token, onSaved }: { product: AdminProduct; tok
             PDF file {product.has_pdf ? '(upload to replace)' : ''}
             <input type="file" accept="application/pdf,.pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-white/15 bg-black/50 px-2 py-1.5 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-2 file:py-1 file:text-zinc-100" />
           </label>
-        ) : <div className="text-xs text-zinc-500">No PDF needed for AI generation</div>}
+        ) : <div className="text-xs text-zinc-500">No PDF needed for generated device settings</div>}
         <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-rose-700 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">
           {saving ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : product.kind === 'pdf' ? <FileUp className="h-4 w-4" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
           Save
@@ -107,18 +316,181 @@ function ProductEditor({ product, token, onSaved }: { product: AdminProduct; tok
   )
 }
 
+function SpecialOfferEditor({ offer, token, onSaved, onRemoved }: {
+  offer?: AdminOffer
+  token: string
+  onSaved: (offer: AdminOffer) => void
+  onRemoved?: (id: string) => void
+}) {
+  const [title, setTitle] = useState(offer?.title ?? '')
+  const [productUrl, setProductUrl] = useState(offer?.product_url ?? '')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState(offer?.image_url ?? '')
+  const [fee, setFee] = useState(String(offer?.platform_fee_inr ?? 5))
+  const [available, setAvailable] = useState(offer?.is_available ?? true)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    if (!imageFile) {
+      setPreviewUrl(offer?.image_url ?? '')
+      return
+    }
+    const objectUrl = URL.createObjectURL(imageFile)
+    setPreviewUrl(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [imageFile, offer?.image_url])
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setSaving(true)
+    setMessage('')
+    try {
+      const form = new FormData()
+      form.set('action', 'save')
+      if (offer?.id) form.set('id', offer.id)
+      form.set('title', title)
+      form.set('productUrl', productUrl)
+      form.set('platformFeeInr', fee)
+      form.set('isAvailable', String(available))
+      if (imageFile) form.set('image', imageFile)
+      const response = await fetch('/api/admin/offers', { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+      const body = await response.json() as { offer?: AdminOffer; error?: string }
+      if (!response.ok || !body.offer) throw new Error(body.error || 'Could not save this offer')
+      onSaved(body.offer)
+      setTitle(body.offer.title)
+      setProductUrl(body.offer.product_url)
+      setFee(String(body.offer.platform_fee_inr))
+      setAvailable(body.offer.is_available)
+      setImageFile(null)
+      setMessage('Saved')
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not save this offer')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async () => {
+    if (!offer || saving) return
+    setSaving(true)
+    setMessage('')
+    try {
+      const response = await fetch('/api/admin/offers', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: (() => { const form = new FormData(); form.set('action', 'remove'); form.set('id', offer.id); return form })(),
+      })
+      const body = await response.json() as { error?: string }
+      if (!response.ok) throw new Error(body.error || 'Could not remove this offer')
+      onRemoved?.(offer.id)
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not remove this offer')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void save(event)} className="rounded-xl border border-white/10 bg-black/30 p-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs text-zinc-300 sm:col-span-2">Product name
+          <input required minLength={2} maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Gaming headset offer" className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2.5 text-sm text-white" />
+        </label>
+        <label className="text-xs text-zinc-300 sm:col-span-2">Flipkart product link
+          <input required type="url" value={productUrl} onChange={(event) => setProductUrl(event.target.value)} placeholder="https://www.flipkart.com/..." className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2.5 text-sm text-white" />
+        </label>
+        <label className="text-xs text-zinc-300 sm:col-span-2">Upload product screenshot/photo {imageFile ? `· ${imageFile.name}` : offer?.image_url ? '(optional: upload to replace)' : '(required)'}
+          <input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required={!offer?.image_url} onChange={(event) => setImageFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-white/15 bg-black/50 px-2 py-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-zinc-100" />
+          <span className="mt-1 block text-[11px] text-zinc-500">PNG, JPG, or WebP · up to 8 MB</span>
+        </label>
+        <label className="text-xs text-zinc-300">Platform fee (₹)
+          <input type="number" min={1} max={100000} step={1} required value={fee} onChange={(event) => setFee(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2.5 text-sm text-white" />
+        </label>
+        <label className="inline-flex items-center gap-2 self-end pb-2 text-xs text-zinc-300">
+          <input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} /> Show offer on website
+        </label>
+      </div>
+      {previewUrl ? <img src={previewUrl} alt={title || 'Offer screenshot preview'} className="mt-3 max-h-48 max-w-full rounded-lg border border-white/10 bg-white object-contain" /> : null}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="submit" disabled={saving} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-rose-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+          {saving ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
+          {offer ? 'Save offer' : 'Add offer'}
+        </button>
+        {offer ? <button type="button" onClick={() => void remove()} disabled={saving} className="min-h-10 rounded-lg border border-rose-400/30 px-4 py-2 text-xs font-semibold text-rose-200 disabled:opacity-50">Remove</button> : null}
+      </div>
+      {message ? <p role="status" className={`mt-2 text-xs ${message === 'Saved' ? 'text-emerald-300' : 'text-rose-300'}`}>{message}</p> : null}
+    </form>
+  )
+}
+
+function SpecialOffersAdmin({ token }: { token: string }) {
+  const [offers, setOffers] = useState<AdminOffer[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/offers', { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' })
+      const body = await response.json() as { offers?: AdminOffer[]; error?: string }
+      if (!response.ok) throw new Error(body.error || 'Could not load special offers')
+      setOffers(body.offers ?? [])
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load special offers')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { void load() }, [token])
+
+  const updateOffer = (saved: AdminOffer) => setOffers((current) => current.some((offer) => offer.id === saved.id)
+    ? current.map((offer) => offer.id === saved.id ? saved : offer)
+    : [saved, ...current])
+
+  return (
+    <div className="surface-card mb-6 rounded-2xl p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="font-display text-xl font-bold">Flipkart special offers</h2><p className="mt-1 text-xs text-zinc-400">Set the name, product link, upload a screenshot/photo, and choose any whole-rupee platform fee. The product is paid separately on Flipkart after your approval.</p></div>
+        <button type="button" onClick={() => void load()} disabled={loading} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">Refresh offers</button>
+      </div>
+      <div className="mt-4 space-y-3">
+        <SpecialOfferEditor token={token} onSaved={updateOffer} />
+        {offers.map((offer) => <SpecialOfferEditor key={offer.id} offer={offer} token={token} onSaved={updateOffer} onRemoved={(id) => setOffers((current) => current.filter((item) => item.id !== id))} />)}
+        {!loading && !offers.length ? <p className="text-xs text-zinc-500">No offers yet. Add one above to show the first card.</p> : null}
+        {error ? <p role="alert" className="text-xs text-rose-300">{error}</p> : null}
+      </div>
+    </div>
+  )
+}
+
 function StoreAdminPage() {
   const [token, setToken] = useState('')
   const [password, setPassword] = useState('')
   const [orders, setOrders] = useState<AdminOrder[]>([])
+  const [summary, setSummary] = useState<AdminSummary>({ approved_order_count: 0, approved_amount_inr: 0, daily_earnings: [] })
   const [products, setProducts] = useState<AdminProduct[]>([])
+  const [storeHours, setStoreHours] = useState<AdminStoreHours>({ opensAtMinute: 660, closesAtMinute: 1200, manualMode: 'scheduled' })
+  const [activeSection, setActiveSection] = useState<AdminSection>('orders')
+  const [earningsView, setEarningsView] = useState<'per-day' | 'total'>('total')
+  const [selectedEarningDate, setSelectedEarningDate] = useState('')
+  const [savingHours, setSavingHours] = useState(false)
+  const [hoursMessage, setHoursMessage] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [updating, setUpdating] = useState('')
+  const [showCleared, setShowCleared] = useState(false)
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>('pending')
+  const [orderSearch, setOrderSearch] = useState('')
+  const [proofImage, setProofImage] = useState('')
+  const [viewedProof, setViewedProof] = useState('')
   const [setup, setSetup] = useState<SetupStatus | null>(null)
   const liveClient = useRef<ReturnType<typeof createRealtimeClient> | null>(null)
   const liveSubscription = useRef<{ unsubscribe: () => void } | null>(null)
   const liveStarting = useRef(false)
+  const refreshInFlight = useRef(false)
 
   const startLiveUpdates = async (accessToken: string) => {
     if (liveStarting.current || liveSubscription.current) return
@@ -133,7 +505,10 @@ function StoreAdminPage() {
       const client = createRealtimeClient({ url: body.url })
       const subscription = client.subscribe(body.sealedQuery as Parameters<typeof client.subscribe>[0])
       subscription.onChange((snapshot) => {
-        if (Array.isArray(snapshot.data)) setOrders(snapshot.data as AdminOrder[])
+        if (Array.isArray(snapshot.data)) {
+          setOrders(snapshot.data as AdminOrder[])
+          void refresh(accessToken)
+        }
       })
       liveClient.current = client
       liveSubscription.current = subscription
@@ -144,25 +519,35 @@ function StoreAdminPage() {
     }
   }
 
-  const refresh = async (accessToken = token) => {
-    if (!accessToken) return
+  const refresh = async (accessToken = token, loadHours = false, loadProducts = false) => {
+    if (!accessToken || refreshInFlight.current) return
+    refreshInFlight.current = true
     setLoading(true)
     setError('')
     try {
-      const response = await fetch('/api/admin/orders', {
-        headers: { authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-      })
-      const body = await response.json() as { orders?: AdminOrder[]; error?: string }
+      const headers = { authorization: `Bearer ${accessToken}` }
+      const [response, productResponse, hoursResponse] = await Promise.all([
+        fetch('/api/admin/orders', { headers, cache: 'no-store' }),
+        loadProducts ? fetch('/api/admin/products', { headers, cache: 'no-store' }) : Promise.resolve(null),
+        loadHours ? fetch('/api/admin/store-hours', { headers, cache: 'no-store' }) : Promise.resolve(null),
+      ])
+      const body = await response.json() as { orders?: AdminOrder[]; summary?: Partial<AdminSummary>; error?: string }
       if (!response.ok) throw new Error(body.error || 'Admin access failed')
       setOrders(body.orders ?? [])
-      const productResponse = await fetch('/api/admin/products', {
-        headers: { authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
+      setSummary({
+        approved_order_count: body.summary?.approved_order_count ?? 0,
+        approved_amount_inr: body.summary?.approved_amount_inr ?? 0,
+        daily_earnings: body.summary?.daily_earnings ?? [],
       })
-      const productBody = await productResponse.json() as { products?: AdminProduct[]; error?: string }
-      if (!productResponse.ok) throw new Error(productBody.error || 'Could not load products')
-      setProducts(productBody.products ?? [])
+      if (productResponse) {
+        const productBody = await productResponse.json() as { products?: AdminProduct[]; error?: string }
+        if (!productResponse.ok) throw new Error(productBody.error || 'Could not load products')
+        setProducts(productBody.products ?? [])
+      }
+      if (hoursResponse?.ok) {
+        const hoursBody = await hoursResponse.json() as AdminStoreHours & { error?: string }
+        setStoreHours({ opensAtMinute: hoursBody.opensAtMinute, closesAtMinute: hoursBody.closesAtMinute, manualMode: hoursBody.manualMode })
+      }
       setToken(accessToken)
       sessionStorage.setItem('sensistore:admin-token', accessToken)
       void startLiveUpdates(accessToken)
@@ -170,6 +555,7 @@ function StoreAdminPage() {
       setError(reason instanceof Error ? reason.message : 'Could not load orders')
     } finally {
       setLoading(false)
+      refreshInFlight.current = false
     }
   }
 
@@ -186,7 +572,7 @@ function StoreAdminPage() {
       const body = await response.json() as { session?: string; error?: string }
       if (!response.ok || !body.session) throw new Error(body.error || 'Admin login failed')
       setPassword('')
-      await refresh(body.session)
+      await refresh(body.session, true, true)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Admin login failed')
     } finally {
@@ -200,14 +586,14 @@ function StoreAdminPage() {
       .then(setSetup)
       .catch(() => undefined)
     const saved = sessionStorage.getItem('sensistore:admin-token') ?? ''
-    if (saved) void refresh(saved)
+    if (saved) void refresh(saved, true, true)
     // The initial session token is intentionally loaded only once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
     if (!token) return
-    const timer = window.setInterval(() => void refresh(token), 10_000)
+    const timer = window.setInterval(() => void refresh(token), 3_000)
     return () => window.clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
@@ -231,7 +617,107 @@ function StoreAdminPage() {
     }
   }
 
+  const openProof = async (id: string) => {
+    const order = orders.find((item) => item.id === id)
+    try {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(id)}/proof`, {
+        headers: { authorization: `Bearer ${token}` }, cache: 'no-store',
+      })
+      if (!response.ok) throw new Error('Could not load payment screenshot')
+      const blobUrl = URL.createObjectURL(await response.blob())
+      setProofImage((previous) => { if (previous) URL.revokeObjectURL(previous); return blobUrl })
+      if (order?.payment_proof_uploaded_at) setViewedProof(`${id}:${order.payment_proof_uploaded_at}`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load payment screenshot')
+    }
+  }
+
+  const setArchived = async (status: 'paid' | 'rejected', action: 'clear' | 'restore', orderId?: string) => {
+    const operation = `${action}:${status}:${orderId ?? 'all'}`
+    setUpdating(operation)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/orders/archive', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ status, action, orderId }),
+      })
+      const body = await response.json() as { updatedCount?: number; error?: string }
+      if (!response.ok) throw new Error(body.error || 'Could not update the order list')
+      await refresh(token)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not update the order list')
+    } finally {
+      setUpdating('')
+    }
+  }
+
+  const saveStoreHours = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (storeHours.opensAtMinute >= storeHours.closesAtMinute) {
+      setHoursMessage('Closing time must be later than opening time.')
+      return
+    }
+    setSavingHours(true)
+    setHoursMessage('')
+    try {
+      const response = await fetch('/api/admin/store-hours', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(storeHours),
+      })
+      const body = await response.json() as { settings?: AdminStoreHours; error?: string }
+      if (!response.ok || !body.settings) throw new Error(body.error || 'Could not save website hours')
+      setStoreHours(body.settings)
+      setHoursMessage('Website hours saved.')
+    } catch (reason) {
+      setHoursMessage(reason instanceof Error ? reason.message : 'Could not save website hours')
+    } finally {
+      setSavingHours(false)
+    }
+  }
+
+  const reloadStoreHours = async () => {
+    if (!token) return
+    setSavingHours(true)
+    setHoursMessage('')
+    try {
+      const response = await fetch('/api/admin/store-hours', {
+        headers: { authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      })
+      const body = await response.json() as AdminStoreHours & { error?: string }
+      if (!response.ok) throw new Error(body.error || 'Could not reload saved website hours')
+      setStoreHours({ opensAtMinute: body.opensAtMinute, closesAtMinute: body.closesAtMinute, manualMode: body.manualMode })
+      setHoursMessage('Saved hours reloaded.')
+    } catch (reason) {
+      setHoursMessage(reason instanceof Error ? reason.message : 'Could not reload saved website hours')
+    } finally {
+      setSavingHours(false)
+    }
+  }
+
+  const setManualStoreMode = async (manualMode: AdminStoreHours['manualMode']) => {
+    setSavingHours(true)
+    setHoursMessage('')
+    try {
+      const response = await fetch('/api/admin/store-hours', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...storeHours, manualMode }),
+      })
+      const body = await response.json() as { settings?: AdminStoreHours; error?: string }
+      if (!response.ok || !body.settings) throw new Error(body.error || 'Could not change store availability')
+      setStoreHours(body.settings)
+      setHoursMessage(manualMode === 'scheduled' ? 'Scheduled hours restored.' : `Store is ${manualMode === 'open' ? 'open' : 'closed'} now.`)
+    } catch (reason) {
+      setHoursMessage(reason instanceof Error ? reason.message : 'Could not change store availability')
+    } finally { setSavingHours(false) }
+  }
+
   const signOut = () => {
+    if (proofImage) URL.revokeObjectURL(proofImage)
+    setProofImage('')
     liveSubscription.current?.unsubscribe()
     liveClient.current?.close()
     liveSubscription.current = null
@@ -240,15 +726,35 @@ function StoreAdminPage() {
     setToken('')
     setPassword('')
     setOrders([])
+    setSummary({ approved_order_count: 0, approved_amount_inr: 0, daily_earnings: [] })
     setProducts([])
   }
 
+  const normalizedOrderSearch = orderSearch.trim().toLocaleLowerCase()
+  const latestEarningDate = summary.daily_earnings[0]?.earning_date ?? ''
+  const earliestEarningDate = summary.daily_earnings[summary.daily_earnings.length - 1]?.earning_date ?? ''
+  const visibleEarningDate = summary.daily_earnings.some((day) => day.earning_date === selectedEarningDate)
+    ? selectedEarningDate
+    : latestEarningDate
+  const selectedEarning = summary.daily_earnings.find((day) => day.earning_date === visibleEarningDate)
+  const visibleOrders = orders
+    .filter((order) => Boolean(order.admin_archived_at) === showCleared)
+    .filter((order) => orderFilter === 'all'
+      || (orderFilter === 'pending' && order.status === 'pending' && order.payment_proof_status === 'manual_review')
+      || (orderFilter === 'needs-proof' && order.status === 'pending' && !order.has_payment_proof)
+      || order.status === orderFilter)
+    .filter((order) => !normalizedOrderSearch || [order.id, order.customer_name, order.product_title, order.product]
+      .some((value) => String(value ?? '').toLocaleLowerCase().includes(normalizedOrderSearch)))
+    .sort((left, right) => orderFilter === 'all' && left.status !== right.status
+      ? (left.status === 'pending' ? -1 : right.status === 'pending' ? 1 : 0)
+      : new Date(right.created_at).getTime() - new Date(left.created_at).getTime())
+
   return (
     <main className="min-h-screen bg-[#060608] px-4 py-10 text-white sm:px-6">
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-7xl">
         <p className="font-mono-code text-xs font-semibold tracking-widest text-rose-300 uppercase">Private store tools</p>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-display text-3xl font-bold">Payment approvals</h1>
+          <h1 className="font-display text-3xl font-bold">Store dashboard</h1>
           {token ? <button type="button" onClick={signOut} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-300">Sign out</button> : null}
         </div>
 
@@ -260,7 +766,6 @@ function StoreAdminPage() {
                 ['Neon database', setup.databaseReachable ? 'Connected' : setup.databaseConfigured ? 'Cannot connect' : 'DATABASE_URL missing'],
                 ['UPI', setup.upiConfigured ? 'Configured' : 'UPI_VPA missing'],
                 ['Admin access', setup.adminConfigured ? 'Configured' : 'ADMIN_TOKEN missing/too short'],
-                ['AI key', setup.aiConfigured ? 'Configured' : 'GEMINI_API_KEY missing'],
                 ['Neon Object Storage', setup.objectStorageConfigured ? 'Connected' : 'Not configured'],
                 ['Neon Realtime', setup.realtimeConfigured ? 'Configured' : 'Not configured'],
                 ['Brazilian PDF', setup.pdfAvailable ? 'Private bucket ready' : 'Missing in private bucket'],
@@ -285,8 +790,24 @@ function StoreAdminPage() {
             </div>
           </form>
         ) : (
-          <section className="mt-7">
-            <div className="surface-card mb-6 rounded-2xl p-5">
+          <section className="mt-7 grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
+            <nav aria-label="Admin sections" className="grid grid-cols-2 content-start gap-2 md:sticky md:top-5 md:grid-cols-1">
+              {([
+                ['orders', 'Orders'],
+                ['data', 'Store data'],
+                ['special-sensi', 'Special Sensi'],
+                ['offers', 'Special offers'],
+                ['website', 'Website controls'],
+                ['earnings', 'Earnings'],
+              ] as const).map(([section, label]) => (
+                <button key={section} type="button" aria-current={activeSection === section ? 'page' : undefined} onClick={() => setActiveSection(section)} className={`flex items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition-colors ${activeSection === section ? 'border-rose-500/45 bg-rose-500/10 text-white' : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'}`}>
+                  {section === 'orders' ? <LayoutDashboard className="h-4 w-4" /> : section === 'data' ? <Package className="h-4 w-4" /> : section === 'special-sensi' ? <SlidersHorizontal className="h-4 w-4" /> : section === 'website' ? <Store className="h-4 w-4" /> : section === 'earnings' ? <Wallet className="h-4 w-4" /> : <FileUp className="h-4 w-4" />}
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <div className="min-w-0">
+            {activeSection === 'data' ? <div className="surface-card mb-6 rounded-2xl p-5">
               <h2 className="font-display text-xl font-bold">Products, prices & PDFs</h2>
               <p className="mt-1 mb-4 text-xs text-zinc-400">Upload a PDF and mark a Coming Soon item available to add it to the store. PDF prices cannot go below ₹50; the generator cannot go below ₹30.</p>
               <div className="space-y-3">
@@ -300,28 +821,159 @@ function StoreAdminPage() {
                 ))}
                 {!products.length ? <p className="text-sm text-zinc-400">Product settings are unavailable.</p> : null}
               </div>
+            </div> : null}
+            {activeSection === 'special-sensi' ? <SpecialSensiEditor token={token} /> : null}
+            {activeSection === 'offers' ? <SpecialOffersAdmin token={token} /> : null}
+            {activeSection === 'earnings' ? <div className="mb-6 space-y-4">
+              <div role="tablist" aria-label="Earnings view" className="surface-card grid grid-cols-2 gap-2 rounded-xl p-2">
+                {([['per-day', 'Per day earning'], ['total', 'Total earning']] as const).map(([view, label]) => <button
+                  key={view}
+                  type="button"
+                  role="tab"
+                  aria-selected={earningsView === view}
+                  onClick={() => setEarningsView(view)}
+                  className={`min-h-11 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${earningsView === view ? 'bg-rose-700 text-white' : 'text-zinc-400 hover:bg-white/5 hover:text-white'}`}
+                >{label}</button>)}
+              </div>
+              {earningsView === 'total' ? <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="surface-card rounded-xl p-4">
+                    <p className="text-xs text-zinc-400">Total earnings · approved orders</p>
+                    <p className="mt-1 font-display text-2xl font-bold">₹{Number(summary.approved_amount_inr).toLocaleString('en-IN')}</p>
+                  </div>
+                  <div className="surface-card rounded-xl p-4">
+                    <p className="text-xs text-zinc-400">Total approved orders</p>
+                    <p className="mt-1 font-display text-2xl font-bold">{Number(summary.approved_order_count).toLocaleString('en-IN')}</p>
+                  </div>
+                </div>
+              </> : <>
+                  <label className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-4 text-sm font-semibold text-zinc-200">
+                    <span>Choose day</span>
+                    <input
+                      aria-label="Choose earning date"
+                      type="date"
+                      min={earliestEarningDate || undefined}
+                      max={latestEarningDate || undefined}
+                      value={visibleEarningDate}
+                      disabled={!summary.daily_earnings.length}
+                      onChange={(event) => setSelectedEarningDate(event.target.value)}
+                      className="rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-white disabled:opacity-50"
+                    />
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="surface-card rounded-xl p-4">
+                      <p className="text-xs text-zinc-400">Approved orders on this day</p>
+                      <p className="mt-1 font-display text-2xl font-bold">{Number(selectedEarning?.approved_order_count ?? 0).toLocaleString('en-IN')}</p>
+                    </div>
+                    <div className="surface-card rounded-xl p-4">
+                      <p className="text-xs text-zinc-400">Earnings on this day</p>
+                      <p className="mt-1 font-display text-2xl font-bold">₹{Number(selectedEarning?.approved_amount_inr ?? 0).toLocaleString('en-IN')}</p>
+                    </div>
+                  </div>
+                </>}
+              <p className="text-xs text-zinc-500">Only approved (paid) orders count. Clearing orders from the list does not remove them from these totals.</p>
+            </div> : null}
+            {activeSection === 'website' ? (
+              <div className="surface-card mb-6 max-w-2xl rounded-2xl p-5">
+                <h2 className="font-display text-xl font-bold">Store availability</h2>
+                <p className="mt-1 text-sm text-zinc-400">Open orders now, close them now, or return to your daily schedule. Scheduled time uses India Standard Time (IST).</p>
+                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-black/25 p-2">
+                  {([['open', 'Open now'], ['closed', 'Close now'], ['scheduled', 'Use schedule']] as const).map(([mode, label]) => (
+                    <button key={mode} type="button" aria-pressed={storeHours.manualMode === mode} onClick={() => void setManualStoreMode(mode)} disabled={savingHours} className={`min-h-10 rounded-lg px-2 text-xs font-bold transition-colors ${storeHours.manualMode === mode ? mode === 'closed' ? 'bg-rose-700 text-white' : 'bg-emerald-700 text-white' : 'bg-white/5 text-zinc-300 hover:bg-white/10'} disabled:opacity-50`}>{label}</button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-zinc-500">Current mode: {storeHours.manualMode === 'scheduled' ? 'daily schedule' : `manual ${storeHours.manualMode}`}</p>
+                <form onSubmit={(event) => void saveStoreHours(event)} className="mt-5">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="text-sm font-medium text-zinc-200">
+                      Opens at
+                      <input type="time" step={60} required value={minutesToTime(storeHours.opensAtMinute)} onChange={(event) => setStoreHours((current) => ({ ...current, opensAtMinute: timeToMinutes(event.target.value) }))} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" />
+                    </label>
+                    <label className="text-sm font-medium text-zinc-200">
+                      Closes at
+                      <input type="time" step={60} required value={minutesToTime(storeHours.closesAtMinute)} onChange={(event) => setStoreHours((current) => ({ ...current, closesAtMinute: timeToMinutes(event.target.value) }))} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" />
+                    </label>
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="submit" disabled={savingHours} className="inline-flex items-center gap-2 rounded-lg bg-rose-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+                    {savingHours ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
+                    Save website hours
+                  </button>
+                  <button type="button" onClick={() => void reloadStoreHours()} disabled={savingHours} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2.5 text-sm font-semibold text-zinc-200 disabled:opacity-50">
+                    Reload saved times
+                  </button>
+                  </div>
+                  {hoursMessage ? <p role="status" className={`mt-3 text-sm ${hoursMessage.includes('saved') ? 'text-emerald-300' : 'text-rose-300'}`}>{hoursMessage}</p> : null}
+                </form>
+              </div>
+            ) : null}
+            {activeSection === 'orders' ? <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-zinc-400">Open each screenshot, match the exact amount and UPI credit, then approve or reject it yourself.</p>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-zinc-400">Compare each pending amount and order reference with your UPI transaction history, then approve it.</p>
-              <button type="button" onClick={() => void refresh(token)} disabled={loading} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label className="w-full text-xs text-zinc-400 sm:max-w-sm">Find an order
+                <input type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Order ID, payer name or product" className="mt-1 w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2.5 text-sm text-white placeholder:text-zinc-500" />
+              </label>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter orders by status">
+                {(['pending', 'needs-proof', 'all', 'paid', 'rejected'] as const).map((filter) => (
+                  <button key={filter} type="button" aria-pressed={orderFilter === filter} onClick={() => setOrderFilter(filter)} className={`rounded-lg border px-3 py-2 text-xs font-semibold capitalize ${orderFilter === filter ? 'border-rose-500/45 bg-rose-500/10 text-white' : 'border-white/10 text-zinc-400'}`}>
+                    {filter === 'pending' ? `For your approval (${orders.filter((order) => order.status === 'pending' && order.payment_proof_status === 'manual_review' && Boolean(order.admin_archived_at) === showCleared).length})`
+                      : filter === 'needs-proof' ? `Needs screenshot (${orders.filter((order) => order.status === 'pending' && !order.has_payment_proof && Boolean(order.admin_archived_at) === showCleared).length})`
+                        : filter}
+                  </button>
+                ))}
+              </div>
+              <label className="mr-auto inline-flex items-center gap-2 text-xs text-zinc-300">
+                <input type="checkbox" checked={showCleared} onChange={(event) => setShowCleared(event.target.checked)} />
+                Show cleared orders
+              </label>
+              {showCleared ? null : (
+                <>
+                  <button type="button" onClick={() => void setArchived('paid', 'clear')} disabled={Boolean(updating) || loading} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+                    <Archive className="h-3.5 w-3.5" aria-hidden="true" /> Clear paid
+                  </button>
+                  <button type="button" onClick={() => void setArchived('rejected', 'clear')} disabled={Boolean(updating) || loading} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+                    <Archive className="h-3.5 w-3.5" aria-hidden="true" /> Clear rejected
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={() => void refresh(token)} disabled={loading} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> Refresh
               </button>
             </div>
+            <p className="mt-2 text-xs text-zinc-500">Cleared orders stay in the records and still count in approved totals. Use “Show cleared orders” to restore an order.</p>
             <div className="mt-4 space-y-3">
-              {orders.map((order) => (
+              {visibleOrders.map((order) => (
                 <article key={order.id} className="surface-card rounded-xl p-4">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
                       <p className="font-mono-code text-xs text-zinc-400">{order.id}</p>
                       <h2 className="mt-1 font-semibold">{order.product_title ?? (order.product === 'generator' ? 'Device Sensi Generator' : 'Sensi PDF')} · ₹{order.amount_inr}</h2>
+                      <p className="mt-1 text-sm font-medium text-rose-200">UPI payer name: {order.customer_name || 'Name not provided'}</p>
                       {order.device_profile ? <p className="mt-1 text-xs text-zinc-400">{order.device_profile.deviceModel} · {order.device_profile.platform} · {order.device_profile.ram}</p> : null}
                       <p className="mt-1 text-xs text-zinc-500">{new Date(order.created_at).toLocaleString()}</p>
+                      {order.has_payment_proof ? (
+                        <div className="mt-2 rounded-lg border border-white/10 bg-black/25 p-3">
+                          <p className="text-xs font-semibold text-zinc-200">Payment screenshot · manual review only</p>
+                          {order.payment_reference ? <p className="mt-1 text-xs text-rose-200">UPI reference: <span className="font-mono font-semibold">{order.payment_reference}</span></p> : null}
+                          {order.payment_proof_reason ? <p className="mt-1 max-w-2xl text-xs text-zinc-400">{order.payment_proof_reason}</p> : null}
+                          {order.payment_proof_uploaded_at ? <p className="mt-1 text-[11px] text-zinc-500">Uploaded {new Date(order.payment_proof_uploaded_at).toLocaleString()}</p> : null}
+                          {order.status === 'pending' && order.payment_proof_status === 'manual_review' && order.payment_proof_uploaded_at ? (
+                            <p className="mt-1 text-xs font-semibold text-amber-200">Auto-reject in {formatShortTimer(new Date(order.payment_proof_uploaded_at).getTime() + 15 * 60_000 - Date.now())}</p>
+                          ) : null}
+                          <button type="button" onClick={() => void openProof(order.id)} className="mt-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-zinc-200">View payment screenshot</button>
+                        </div>
+                      ) : order.status === 'pending' ? <p className="mt-2 text-xs text-amber-200">Waiting for buyer screenshot · {order.payment_proof_attempts ?? 0}/3 uploads</p> : null}
                     </div>
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase ${order.status === 'pending' ? 'bg-amber-500/15 text-amber-200' : order.status === 'paid' ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{order.status}</span>
+                    <div className="flex items-center gap-2">
+                      {order.admin_archived_at ? <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-300">cleared</span> : null}
+                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase ${order.status === 'pending' ? 'bg-amber-500/15 text-amber-200' : order.status === 'paid' ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{order.status}</span>
+                    </div>
                   </div>
                   {order.status === 'pending' ? (
                     <div className="mt-3 flex gap-2 border-t border-white/10 pt-3">
-                      <button type="button" onClick={() => void review(order.id, 'approve')} disabled={updating === order.id} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
+                      <button type="button" onClick={() => void review(order.id, 'approve')} disabled={updating === order.id || !order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}`} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
                         <Check className="h-3.5 w-3.5" aria-hidden="true" /> Approve payment
                       </button>
                       <button type="button" onClick={() => void review(order.id, 'reject')} disabled={updating === order.id} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-zinc-300 disabled:opacity-50">
@@ -330,15 +982,33 @@ function StoreAdminPage() {
                       {updating === order.id ? <LoaderCircle className="h-4 w-4 animate-spin self-center text-zinc-400" aria-label="Updating" /> : null}
                     </div>
                   ) : null}
+                  {order.status === 'pending' && order.has_payment_proof && viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}` ? <p className="mt-2 text-[11px] text-zinc-500">Open the payment screenshot above to enable approval.</p> : null}
+                  {order.admin_archived_at ? (
+                    <div className="mt-3 border-t border-white/10 pt-3">
+                      <button type="button" onClick={() => void setArchived(order.status as 'paid' | 'rejected', 'restore', order.id)} disabled={Boolean(updating)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+                        <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" /> Restore to orders
+                      </button>
+                    </div>
+                  ) : null}
                 </article>
               ))}
-              {!orders.length && !loading ? <p className="rounded-xl border border-white/10 p-5 text-sm text-zinc-400">No orders yet.</p> : null}
+              {!visibleOrders.length && !loading ? <p className="rounded-xl border border-white/10 p-5 text-sm text-zinc-400">{showCleared ? 'No cleared orders.' : 'No active orders.'}</p> : null}
+            </div>
+            </> : null}
             </div>
           </section>
         )}
 
         {error ? <p role="alert" className="mt-4 text-sm text-rose-300">{error}</p> : null}
       </div>
+      {proofImage ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4" role="dialog" aria-modal="true" aria-label="Payment screenshot" onClick={() => { URL.revokeObjectURL(proofImage); setProofImage('') }}>
+          <div className="max-h-[90vh] max-w-4xl rounded-xl border border-white/15 bg-[#111] p-3" onClick={(event) => event.stopPropagation()}>
+            <div className="mb-2 flex justify-end"><button type="button" className="rounded-lg border border-white/20 px-3 py-2 text-xs" onClick={() => { URL.revokeObjectURL(proofImage); setProofImage('') }}>Close</button></div>
+            <img src={proofImage} alt="Private buyer payment screenshot" className="max-h-[78vh] max-w-full object-contain" />
+          </div>
+        </div>
+      ) : null}
     </main>
   )
 }

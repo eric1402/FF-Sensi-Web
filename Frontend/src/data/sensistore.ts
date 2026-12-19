@@ -81,7 +81,7 @@ export const FEATURED_PACK: FeaturedPack = {
     'Clean single-PDF manual reference',
     'Zero APKs, scripts, or game file edits',
   ],
-  imageSrc: '/images/thumb-brazilian-sensi.jpg',
+  imageSrc: '/images/hero-sensi.webp',
   imageAlt:
     'Two unbranded dark smartphones side by side on a carbon pedestal lit by vivid crimson volumetric beams and geometric reticle rings',
 }
@@ -100,7 +100,7 @@ export const PRODUCTS: ProductGuide[] = [
     calibrationNote:
       'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
-    imageSrc: '/images/thumb-android-4gb.jpg',
+    imageSrc: '/images/thumb-android-4gb.webp',
     imageAlt:
       'Dark studio render of an unbranded matte-black Android smartphone on brushed slate with crimson circuit traces and a geometric crosshair glow',
   },
@@ -117,7 +117,7 @@ export const PRODUCTS: ProductGuide[] = [
     calibrationNote:
       'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
-    imageSrc: '/images/thumb-android-6gb.jpg',
+    imageSrc: '/images/thumb-android-6gb.webp',
     imageAlt:
       'Landscape gaming Android phone floating over carbon fiber framed by glowing crimson laser grid planes in a dark studio',
   },
@@ -134,7 +134,7 @@ export const PRODUCTS: ProductGuide[] = [
     calibrationNote:
       'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
-    imageSrc: '/images/thumb-android-8gb.jpg',
+    imageSrc: '/images/thumb-android-8gb.webp',
     imageAlt:
       'Bezel-less dark Android smartphone hovering over obsidian hexagonal armor plates encircled by crimson gyroscopic light rings',
   },
@@ -151,7 +151,7 @@ export const PRODUCTS: ProductGuide[] = [
     calibrationNote:
       'Individual tier PDF coming soon — currently covered in the ₹50 Brazilian Sensi all-in-one pack.',
     slidersIncluded: ['General', 'Red Dot', '2x & 4x Scope', 'Sniper & Free Look'],
-    imageSrc: '/images/thumb-iphone.jpg',
+    imageSrc: '/images/thumb-iphone.webp',
     imageAlt:
       'Unbranded flat-edged dark titanium smartphone angled on reflective black obsidian glass with a sharp crimson edge highlight',
   },
@@ -228,7 +228,7 @@ export const FAQS: FaqItem[] = [
     id: 'faq-brazilian',
     question: 'What is included in the ₹50 Brazilian Sensi pack?',
     answer:
-      'The Brazilian Sensi PDF covers Android RAM tiers and iPhone. After you pay using UPI, the store owner approves the payment and the download page unlocks automatically. No UTR or screenshot upload is needed.',
+      'The Brazilian Sensi PDF covers Android RAM tiers and iPhone. After paying with UPI, upload a screenshot of the payment. The store owner reviews it manually; once approved, the download page unlocks.',
   },
   {
     id: 'faq-generator',
@@ -254,7 +254,7 @@ export const POLICIES: Record<PolicyDocument['id'], PolicyDocument> = {
     paragraphs: [
       'Orders and their payment status are stored in the store database. SensiStore does not collect card details.',
       'Device model and selected device settings are sent to the AI service to generate the requested sensitivity profile. The profile is only generated after payment approval.',
-      'UPI payment references are included in the payment request so the store owner can match a payment to its order.',
+      'Customers submit a payment screenshot for manual review. The store does not ask customers to type a UPI transaction reference or UTR.',
     ],
   },
   delivery: {

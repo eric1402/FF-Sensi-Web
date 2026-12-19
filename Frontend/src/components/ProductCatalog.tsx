@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   Flame,
   ShoppingBag,
   SlidersHorizontal,
+  X,
 } from 'lucide-react'
 import {
   FEATURED_PACK,
@@ -14,18 +15,53 @@ import {
   type FeaturedPack,
 } from '../data/sensistore'
 import { fetchStoreProducts, type PublicStoreProduct } from '../lib/storeProducts'
+import { getOrCreateOrderRequestKey } from '../lib/orderSession'
+import { fetchStoreHoursStatus, type StoreHoursStatus } from '../lib/storeHours'
 
 interface ProductCatalogProps {
-  onSelectFeaturedPack: (pack: FeaturedPack) => void
-  onSelectProduct: (productId: string) => void
+  onSelectFeaturedPack: (pack: FeaturedPack, customerName: string, idempotencyKey: string) => Promise<void>
+  onSelectProduct: (productId: string, customerName: string, idempotencyKey: string) => Promise<void>
 }
 
 export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: ProductCatalogProps) {
   const [products, setProducts] = useState<PublicStoreProduct[]>([])
-  useEffect(() => { void fetchStoreProducts().then(setProducts).catch(() => undefined) }, [])
+  const [storeHours, setStoreHours] = useState<StoreHoursStatus | null>(null)
+  const [selectedProduct, setSelectedProduct] = useState<{ id: string; title: string; price: number; featured: boolean } | null>(null)
+  const [customerName, setCustomerName] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [orderError, setOrderError] = useState('')
+  useEffect(() => {
+    void fetchStoreProducts().then(setProducts).catch(() => undefined)
+    const refreshHours = () => void fetchStoreHoursStatus().then(setStoreHours).catch(() => setStoreHours(null))
+    refreshHours()
+    const timer = window.setInterval(refreshHours, 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const offer = (id: string) => products.find((product) => product.id === id)
   const featuredPrice = offer('brazilian')?.price_inr ?? FEATURED_PACK.priceInr
   const generatorPrice = offer('generator')?.price_inr ?? GENERATOR_PRICE_INR
+
+  const submitOrder = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedProduct || submitting) return
+    const normalizedName = customerName.trim()
+    if (normalizedName.length < 2 || normalizedName.length > 80) {
+      setOrderError('Enter a name between 2 and 80 characters.')
+      return
+    }
+    const keyId = `${selectedProduct.id}:${normalizedName.toLocaleLowerCase()}`
+    const idempotencyKey = getOrCreateOrderRequestKey(keyId)
+    setSubmitting(true)
+    setOrderError('')
+    try {
+      if (selectedProduct.featured) await onSelectFeaturedPack(FEATURED_PACK, normalizedName, idempotencyKey)
+      else await onSelectProduct(selectedProduct.id, normalizedName, idempotencyKey)
+    } catch (error) {
+      setOrderError(error instanceof Error ? error.message : 'Could not start payment. Try again shortly.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
   return (
     <section
       id="catalog"
@@ -67,9 +103,9 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
             <div className="relative grid min-h-[240px] grid-cols-2 gap-0.5 border-b border-white/10 bg-[#1a090d] lg:col-span-5 lg:min-h-full lg:border-b-0 lg:border-r">
               <div className="relative overflow-hidden bg-black">
                 <img
-                  src="/images/thumb-android-8gb.jpg"
+                  src="/images/thumb-android-8gb.webp"
                   alt="Flagship Android smartphone over obsidian hexagonal armor plates lit with crimson rings"
-                  loading="eager"
+                  loading="lazy"
                   decoding="async"
                   className="h-full w-full object-cover object-center"
                 />
@@ -80,9 +116,9 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
               </div>
               <div className="relative overflow-hidden bg-black">
                 <img
-                  src="/images/thumb-iphone.jpg"
+                  src="/images/thumb-iphone.webp"
                   alt="Minimalist dark titanium iPhone-style device angled on black obsidian glass with crimson edge glow"
-                  loading="eager"
+                  loading="lazy"
                   decoding="async"
                   className="h-full w-full object-cover object-center"
                 />
@@ -134,6 +170,9 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
                 <p className="mt-3 text-sm leading-relaxed text-zinc-300 sm:text-base">
                   {FEATURED_PACK.description}
                 </p>
+                <p aria-live="polite" className={`mt-4 rounded-lg border px-3 py-2 text-xs font-semibold ${storeHours?.isOpen ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200' : 'border-amber-500/25 bg-amber-500/10 text-amber-200'}`}>
+                  {storeHours?.message ?? 'Checking today’s order hours…'}
+                </p>
 
                 <ul className="mt-5 grid grid-cols-1 gap-2.5 border-t border-white/10 pt-4 text-xs text-zinc-200 sm:grid-cols-2 sm:text-sm">
                   {FEATURED_PACK.highlights.map((item) => (
@@ -155,11 +194,15 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
                 <button
                   type="button"
                   aria-haspopup="dialog"
-                  onClick={() => onSelectFeaturedPack(FEATURED_PACK)}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#e11d48] px-7 py-3.5 text-sm font-bold text-white shadow-[0_0_28px_rgba(225,29,72,0.4)] transition-colors hover:bg-[#ff2e4c] sm:text-base"
+                  disabled={!storeHours?.isOpen}
+                  onClick={() => {
+                    setSelectedProduct({ id: 'brazilian', title: FEATURED_PACK.title, price: featuredPrice, featured: true })
+                    setOrderError('')
+                  }}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#e11d48] px-7 py-3.5 text-sm font-bold text-white shadow-[0_0_28px_rgba(225,29,72,0.4)] transition-colors hover:bg-[#ff2e4c] disabled:cursor-not-allowed disabled:opacity-55 sm:text-base"
                 >
                   <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-                  Buy Now — ₹{featuredPrice}
+                  {storeHours?.isOpen ? `Buy Now — ₹${featuredPrice}` : `Come back at 11:00 AM`}
                 </button>
               </div>
             </div>
@@ -174,7 +217,7 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
           <div className="grid grid-cols-1 items-center lg:grid-cols-12">
             <div className="relative aspect-video w-full overflow-hidden border-b border-white/10 bg-black lg:col-span-4 lg:h-full lg:border-b-0 lg:border-r">
               <img
-                src="/images/thumb-device-generator.jpg"
+                src="/images/thumb-device-generator.webp"
                 alt="Matte-black smartphone centered on glowing crimson calibration rings and circuit traces"
                 loading="lazy"
                 decoding="async"
@@ -217,13 +260,16 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
               </div>
 
               <div className="shrink-0">
-                <Link
-                  to="/generator"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/50 bg-[#17090d] px-5 py-3 text-sm font-bold text-white transition-colors hover:border-[#ff2e4c] hover:bg-[#e11d48] lg:w-auto"
-                >
-                  Pay ₹{generatorPrice} &amp; Generate
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
+                {storeHours?.isOpen ? (
+                  <Link to="/generator" className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/50 bg-[#17090d] px-5 py-3 text-sm font-bold text-white transition-colors hover:border-[#ff2e4c] hover:bg-[#e11d48] lg:w-auto">
+                    Pay ₹{generatorPrice} &amp; Generate
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <button type="button" disabled className="inline-flex w-full items-center justify-center rounded-xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-bold text-zinc-400 disabled:cursor-not-allowed lg:w-auto">
+                    Come back at 11:00 AM
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -243,8 +289,11 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
                     <h3 className="mt-1 font-display text-lg font-bold text-white">{guide.title}</h3>
                     <p className="mt-2 min-h-12 text-xs leading-relaxed text-zinc-400">{guide.subtitle}</p>
                     {available ? (
-                      <button type="button" onClick={() => onSelectProduct(guide.id)} className="mt-4 w-full rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white">
-                        Buy PDF · ₹{configured?.price_inr}
+                      <button type="button" disabled={!storeHours?.isOpen} onClick={() => {
+                        setSelectedProduct({ id: guide.id, title: guide.title, price: configured?.price_inr ?? 0, featured: false })
+                        setOrderError('')
+                      }} className="mt-4 w-full rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+                        {storeHours?.isOpen ? `Buy PDF · ₹${configured?.price_inr}` : 'Come back at 11:00 AM'}
                       </button>
                     ) : (
                       <p className="mt-4 rounded-lg border border-white/10 px-3 py-2 text-center text-xs font-semibold text-zinc-500">Coming Soon</p>
@@ -257,6 +306,31 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
         </div>
 
       </div>
+      {selectedProduct ? (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !submitting) setSelectedProduct(null)
+        }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="buyer-name-heading" onSubmit={(event) => void submitOrder(event)} className="surface-card w-full max-w-md rounded-2xl border border-white/15 p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-rose-300">Order details</p>
+                <h2 id="buyer-name-heading" className="mt-1 font-display text-xl font-bold text-white">{selectedProduct.title} · ₹{selectedProduct.price}</h2>
+              </div>
+              <button type="button" aria-label="Close" disabled={submitting} onClick={() => setSelectedProduct(null)} className="rounded-lg border border-white/10 p-2 text-zinc-300 disabled:opacity-50">
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <label htmlFor="buyer-name" className="mt-5 block text-sm font-semibold text-zinc-200">Payer name on your UPI transaction</label>
+            <input id="buyer-name" type="text" autoComplete="name" minLength={2} maxLength={80} required value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Name shown by your UPI app" className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-sm text-white placeholder:text-zinc-500" />
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">Enter the payer/account name that will appear in your UPI transaction. The admin uses it to match your payment. Never enter your UPI PIN or OTP.</p>
+            {orderError ? <p role="alert" className="mt-3 text-xs text-rose-300">{orderError}</p> : null}
+            <button type="submit" disabled={submitting || customerName.trim().length < 2} className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-3 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60">
+              {submitting ? <span className="animate-spin" aria-hidden="true">◌</span> : <ShoppingBag className="h-4 w-4" aria-hidden="true" />}
+              {submitting ? 'Preparing checkout…' : 'Continue to payment'}
+            </button>
+          </form>
+        </div>
+      ) : null}
     </section>
   )
 }

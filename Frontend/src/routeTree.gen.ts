@@ -12,20 +12,35 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as GeneratorRouteImport } from './routes/generator'
 import { Route as StoreAdminRouteImport } from './routes/store-admin'
+import { Route as ApiOffersRouteImport } from './routes/api.offers'
 import { Route as ApiOrdersRouteImport } from './routes/api.orders'
 import { Route as ApiProductsRouteImport } from './routes/api.products'
 import { Route as ApiSetupStatusRouteImport } from './routes/api.setup-status'
+import { Route as ApiSpecialSensiRouteImport } from './routes/api.special-sensi'
+import { Route as ApiStoreHoursRouteImport } from './routes/api.store-hours'
 import { Route as CheckoutOrderIdRouteImport } from './routes/checkout.$orderId'
 import { Route as DownloadOrderIdRouteImport } from './routes/download.$orderId'
 import { Route as ApiAdminLoginRouteImport } from './routes/api.admin.login'
+import { Route as ApiAdminOffersRouteImport } from './routes/api.admin.offers'
 import { Route as ApiAdminOrdersRouteImport } from './routes/api.admin.orders'
 import { Route as ApiAdminProductsRouteImport } from './routes/api.admin.products'
+import { Route as ApiAdminSpecialSensiRouteImport } from './routes/api.admin.special-sensi'
+import { Route as ApiAdminStoreHoursRouteImport } from './routes/api.admin.store-hours'
 import { Route as ApiOrdersOrderIdRouteImport } from './routes/api.orders.$orderId'
+import { Route as ApiSpecialSensiImageRouteImport } from './routes/api.special-sensi.image'
 import { Route as ApiAdminOrdersOrderIdRouteImport } from './routes/api.admin.orders.$orderId'
+import { Route as ApiAdminOrdersArchiveRouteImport } from './routes/api.admin.orders.archive'
 import { Route as ApiAdminOrdersLiveRouteImport } from './routes/api.admin.orders.live'
 import { Route as ApiAdminProductsProductIdRouteImport } from './routes/api.admin.products.$productId'
+import { Route as ApiAdminSpecialSensiUploadRouteImport } from './routes/api.admin.special-sensi.upload'
+import { Route as ApiAdminSpecialSensiUploadAbortRouteImport } from './routes/api.admin.special-sensi.upload-abort'
+import { Route as ApiAdminSpecialSensiUploadCompleteRouteImport } from './routes/api.admin.special-sensi.upload-complete'
+import { Route as ApiAdminSpecialSensiUploadPartRouteImport } from './routes/api.admin.special-sensi.upload-part'
+import { Route as ApiOffersOfferIdImageRouteImport } from './routes/api.offers.$offerId.image'
 import { Route as ApiOrdersOrderIdDownloadRouteImport } from './routes/api.orders.$orderId.download'
 import { Route as ApiOrdersOrderIdGenerateRouteImport } from './routes/api.orders.$orderId.generate'
+import { Route as ApiOrdersOrderIdPaymentProofRouteImport } from './routes/api.orders.$orderId.payment-proof'
+import { Route as ApiAdminOrdersOrderIdProofRouteImport } from './routes/api.admin.orders.$orderId.proof'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,6 +55,11 @@ const GeneratorRoute = GeneratorRouteImport.update({
 const StoreAdminRoute = StoreAdminRouteImport.update({
   id: '/store-admin',
   path: '/store-admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOffersRoute = ApiOffersRouteImport.update({
+  id: '/api/offers',
+  path: '/api/offers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiOrdersRoute = ApiOrdersRouteImport.update({
@@ -57,6 +77,16 @@ const ApiSetupStatusRoute = ApiSetupStatusRouteImport.update({
   path: '/api/setup-status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSpecialSensiRoute = ApiSpecialSensiRouteImport.update({
+  id: '/api/special-sensi',
+  path: '/api/special-sensi',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStoreHoursRoute = ApiStoreHoursRouteImport.update({
+  id: '/api/store-hours',
+  path: '/api/store-hours',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CheckoutOrderIdRoute = CheckoutOrderIdRouteImport.update({
   id: '/checkout/$orderId',
   path: '/checkout/$orderId',
@@ -72,6 +102,11 @@ const ApiAdminLoginRoute = ApiAdminLoginRouteImport.update({
   path: '/api/admin/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAdminOffersRoute = ApiAdminOffersRouteImport.update({
+  id: '/api/admin/offers',
+  path: '/api/admin/offers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAdminOrdersRoute = ApiAdminOrdersRouteImport.update({
   id: '/api/admin/orders',
   path: '/api/admin/orders',
@@ -82,14 +117,34 @@ const ApiAdminProductsRoute = ApiAdminProductsRouteImport.update({
   path: '/api/admin/products',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAdminSpecialSensiRoute = ApiAdminSpecialSensiRouteImport.update({
+  id: '/api/admin/special-sensi',
+  path: '/api/admin/special-sensi',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminStoreHoursRoute = ApiAdminStoreHoursRouteImport.update({
+  id: '/api/admin/store-hours',
+  path: '/api/admin/store-hours',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiOrdersOrderIdRoute = ApiOrdersOrderIdRouteImport.update({
   id: '/$orderId',
   path: '/$orderId',
   getParentRoute: () => ApiOrdersRoute,
 } as any)
+const ApiSpecialSensiImageRoute = ApiSpecialSensiImageRouteImport.update({
+  id: '/image',
+  path: '/image',
+  getParentRoute: () => ApiSpecialSensiRoute,
+} as any)
 const ApiAdminOrdersOrderIdRoute = ApiAdminOrdersOrderIdRouteImport.update({
   id: '/$orderId',
   path: '/$orderId',
+  getParentRoute: () => ApiAdminOrdersRoute,
+} as any)
+const ApiAdminOrdersArchiveRoute = ApiAdminOrdersArchiveRouteImport.update({
+  id: '/archive',
+  path: '/archive',
   getParentRoute: () => ApiAdminOrdersRoute,
 } as any)
 const ApiAdminOrdersLiveRoute = ApiAdminOrdersLiveRouteImport.update({
@@ -103,6 +158,35 @@ const ApiAdminProductsProductIdRoute =
     path: '/$productId',
     getParentRoute: () => ApiAdminProductsRoute,
   } as any)
+const ApiAdminSpecialSensiUploadRoute =
+  ApiAdminSpecialSensiUploadRouteImport.update({
+    id: '/upload',
+    path: '/upload',
+    getParentRoute: () => ApiAdminSpecialSensiRoute,
+  } as any)
+const ApiAdminSpecialSensiUploadAbortRoute =
+  ApiAdminSpecialSensiUploadAbortRouteImport.update({
+    id: '/upload-abort',
+    path: '/upload-abort',
+    getParentRoute: () => ApiAdminSpecialSensiRoute,
+  } as any)
+const ApiAdminSpecialSensiUploadCompleteRoute =
+  ApiAdminSpecialSensiUploadCompleteRouteImport.update({
+    id: '/upload-complete',
+    path: '/upload-complete',
+    getParentRoute: () => ApiAdminSpecialSensiRoute,
+  } as any)
+const ApiAdminSpecialSensiUploadPartRoute =
+  ApiAdminSpecialSensiUploadPartRouteImport.update({
+    id: '/upload-part',
+    path: '/upload-part',
+    getParentRoute: () => ApiAdminSpecialSensiRoute,
+  } as any)
+const ApiOffersOfferIdImageRoute = ApiOffersOfferIdImageRouteImport.update({
+  id: '/$offerId/image',
+  path: '/$offerId/image',
+  getParentRoute: () => ApiOffersRoute,
+} as any)
 const ApiOrdersOrderIdDownloadRoute =
   ApiOrdersOrderIdDownloadRouteImport.update({
     id: '/download',
@@ -115,64 +199,121 @@ const ApiOrdersOrderIdGenerateRoute =
     path: '/generate',
     getParentRoute: () => ApiOrdersOrderIdRoute,
   } as any)
+const ApiOrdersOrderIdPaymentProofRoute =
+  ApiOrdersOrderIdPaymentProofRouteImport.update({
+    id: '/payment-proof',
+    path: '/payment-proof',
+    getParentRoute: () => ApiOrdersOrderIdRoute,
+  } as any)
+const ApiAdminOrdersOrderIdProofRoute =
+  ApiAdminOrdersOrderIdProofRouteImport.update({
+    id: '/proof',
+    path: '/proof',
+    getParentRoute: () => ApiAdminOrdersOrderIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/generator': typeof GeneratorRoute
   '/store-admin': typeof StoreAdminRoute
+  '/api/offers': typeof ApiOffersRouteWithChildren
   '/api/orders': typeof ApiOrdersRouteWithChildren
   '/api/products': typeof ApiProductsRoute
   '/api/setup-status': typeof ApiSetupStatusRoute
+  '/api/special-sensi': typeof ApiSpecialSensiRouteWithChildren
+  '/api/store-hours': typeof ApiStoreHoursRoute
   '/checkout/$orderId': typeof CheckoutOrderIdRoute
   '/download/$orderId': typeof DownloadOrderIdRoute
   '/api/admin/login': typeof ApiAdminLoginRoute
+  '/api/admin/offers': typeof ApiAdminOffersRoute
   '/api/admin/orders': typeof ApiAdminOrdersRouteWithChildren
   '/api/admin/products': typeof ApiAdminProductsRouteWithChildren
+  '/api/admin/special-sensi': typeof ApiAdminSpecialSensiRouteWithChildren
+  '/api/admin/store-hours': typeof ApiAdminStoreHoursRoute
   '/api/orders/$orderId': typeof ApiOrdersOrderIdRouteWithChildren
-  '/api/admin/orders/$orderId': typeof ApiAdminOrdersOrderIdRoute
+  '/api/special-sensi/image': typeof ApiSpecialSensiImageRoute
+  '/api/admin/orders/$orderId': typeof ApiAdminOrdersOrderIdRouteWithChildren
+  '/api/admin/orders/archive': typeof ApiAdminOrdersArchiveRoute
   '/api/admin/orders/live': typeof ApiAdminOrdersLiveRoute
   '/api/admin/products/$productId': typeof ApiAdminProductsProductIdRoute
+  '/api/admin/special-sensi/upload': typeof ApiAdminSpecialSensiUploadRoute
+  '/api/admin/special-sensi/upload-abort': typeof ApiAdminSpecialSensiUploadAbortRoute
+  '/api/admin/special-sensi/upload-complete': typeof ApiAdminSpecialSensiUploadCompleteRoute
+  '/api/admin/special-sensi/upload-part': typeof ApiAdminSpecialSensiUploadPartRoute
+  '/api/offers/$offerId/image': typeof ApiOffersOfferIdImageRoute
   '/api/orders/$orderId/download': typeof ApiOrdersOrderIdDownloadRoute
   '/api/orders/$orderId/generate': typeof ApiOrdersOrderIdGenerateRoute
+  '/api/orders/$orderId/payment-proof': typeof ApiOrdersOrderIdPaymentProofRoute
+  '/api/admin/orders/$orderId/proof': typeof ApiAdminOrdersOrderIdProofRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/generator': typeof GeneratorRoute
   '/store-admin': typeof StoreAdminRoute
+  '/api/offers': typeof ApiOffersRouteWithChildren
   '/api/orders': typeof ApiOrdersRouteWithChildren
   '/api/products': typeof ApiProductsRoute
   '/api/setup-status': typeof ApiSetupStatusRoute
+  '/api/special-sensi': typeof ApiSpecialSensiRouteWithChildren
+  '/api/store-hours': typeof ApiStoreHoursRoute
   '/checkout/$orderId': typeof CheckoutOrderIdRoute
   '/download/$orderId': typeof DownloadOrderIdRoute
   '/api/admin/login': typeof ApiAdminLoginRoute
+  '/api/admin/offers': typeof ApiAdminOffersRoute
   '/api/admin/orders': typeof ApiAdminOrdersRouteWithChildren
   '/api/admin/products': typeof ApiAdminProductsRouteWithChildren
+  '/api/admin/special-sensi': typeof ApiAdminSpecialSensiRouteWithChildren
+  '/api/admin/store-hours': typeof ApiAdminStoreHoursRoute
   '/api/orders/$orderId': typeof ApiOrdersOrderIdRouteWithChildren
-  '/api/admin/orders/$orderId': typeof ApiAdminOrdersOrderIdRoute
+  '/api/special-sensi/image': typeof ApiSpecialSensiImageRoute
+  '/api/admin/orders/$orderId': typeof ApiAdminOrdersOrderIdRouteWithChildren
+  '/api/admin/orders/archive': typeof ApiAdminOrdersArchiveRoute
   '/api/admin/orders/live': typeof ApiAdminOrdersLiveRoute
   '/api/admin/products/$productId': typeof ApiAdminProductsProductIdRoute
+  '/api/admin/special-sensi/upload': typeof ApiAdminSpecialSensiUploadRoute
+  '/api/admin/special-sensi/upload-abort': typeof ApiAdminSpecialSensiUploadAbortRoute
+  '/api/admin/special-sensi/upload-complete': typeof ApiAdminSpecialSensiUploadCompleteRoute
+  '/api/admin/special-sensi/upload-part': typeof ApiAdminSpecialSensiUploadPartRoute
+  '/api/offers/$offerId/image': typeof ApiOffersOfferIdImageRoute
   '/api/orders/$orderId/download': typeof ApiOrdersOrderIdDownloadRoute
   '/api/orders/$orderId/generate': typeof ApiOrdersOrderIdGenerateRoute
+  '/api/orders/$orderId/payment-proof': typeof ApiOrdersOrderIdPaymentProofRoute
+  '/api/admin/orders/$orderId/proof': typeof ApiAdminOrdersOrderIdProofRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/generator': typeof GeneratorRoute
   '/store-admin': typeof StoreAdminRoute
+  '/api/offers': typeof ApiOffersRouteWithChildren
   '/api/orders': typeof ApiOrdersRouteWithChildren
   '/api/products': typeof ApiProductsRoute
   '/api/setup-status': typeof ApiSetupStatusRoute
+  '/api/special-sensi': typeof ApiSpecialSensiRouteWithChildren
+  '/api/store-hours': typeof ApiStoreHoursRoute
   '/checkout/$orderId': typeof CheckoutOrderIdRoute
   '/download/$orderId': typeof DownloadOrderIdRoute
   '/api/admin/login': typeof ApiAdminLoginRoute
+  '/api/admin/offers': typeof ApiAdminOffersRoute
   '/api/admin/orders': typeof ApiAdminOrdersRouteWithChildren
   '/api/admin/products': typeof ApiAdminProductsRouteWithChildren
+  '/api/admin/special-sensi': typeof ApiAdminSpecialSensiRouteWithChildren
+  '/api/admin/store-hours': typeof ApiAdminStoreHoursRoute
   '/api/orders/$orderId': typeof ApiOrdersOrderIdRouteWithChildren
-  '/api/admin/orders/$orderId': typeof ApiAdminOrdersOrderIdRoute
+  '/api/special-sensi/image': typeof ApiSpecialSensiImageRoute
+  '/api/admin/orders/$orderId': typeof ApiAdminOrdersOrderIdRouteWithChildren
+  '/api/admin/orders/archive': typeof ApiAdminOrdersArchiveRoute
   '/api/admin/orders/live': typeof ApiAdminOrdersLiveRoute
   '/api/admin/products/$productId': typeof ApiAdminProductsProductIdRoute
+  '/api/admin/special-sensi/upload': typeof ApiAdminSpecialSensiUploadRoute
+  '/api/admin/special-sensi/upload-abort': typeof ApiAdminSpecialSensiUploadAbortRoute
+  '/api/admin/special-sensi/upload-complete': typeof ApiAdminSpecialSensiUploadCompleteRoute
+  '/api/admin/special-sensi/upload-part': typeof ApiAdminSpecialSensiUploadPartRoute
+  '/api/offers/$offerId/image': typeof ApiOffersOfferIdImageRoute
   '/api/orders/$orderId/download': typeof ApiOrdersOrderIdDownloadRoute
   '/api/orders/$orderId/generate': typeof ApiOrdersOrderIdGenerateRoute
+  '/api/orders/$orderId/payment-proof': typeof ApiOrdersOrderIdPaymentProofRoute
+  '/api/admin/orders/$orderId/proof': typeof ApiAdminOrdersOrderIdProofRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -180,72 +321,123 @@ export interface FileRouteTypes {
     | '/'
     | '/generator'
     | '/store-admin'
+    | '/api/offers'
     | '/api/orders'
     | '/api/products'
     | '/api/setup-status'
+    | '/api/special-sensi'
+    | '/api/store-hours'
     | '/checkout/$orderId'
     | '/download/$orderId'
     | '/api/admin/login'
+    | '/api/admin/offers'
     | '/api/admin/orders'
     | '/api/admin/products'
+    | '/api/admin/special-sensi'
+    | '/api/admin/store-hours'
     | '/api/orders/$orderId'
+    | '/api/special-sensi/image'
     | '/api/admin/orders/$orderId'
+    | '/api/admin/orders/archive'
     | '/api/admin/orders/live'
     | '/api/admin/products/$productId'
+    | '/api/admin/special-sensi/upload'
+    | '/api/admin/special-sensi/upload-abort'
+    | '/api/admin/special-sensi/upload-complete'
+    | '/api/admin/special-sensi/upload-part'
+    | '/api/offers/$offerId/image'
     | '/api/orders/$orderId/download'
     | '/api/orders/$orderId/generate'
+    | '/api/orders/$orderId/payment-proof'
+    | '/api/admin/orders/$orderId/proof'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/generator'
     | '/store-admin'
+    | '/api/offers'
     | '/api/orders'
     | '/api/products'
     | '/api/setup-status'
+    | '/api/special-sensi'
+    | '/api/store-hours'
     | '/checkout/$orderId'
     | '/download/$orderId'
     | '/api/admin/login'
+    | '/api/admin/offers'
     | '/api/admin/orders'
     | '/api/admin/products'
+    | '/api/admin/special-sensi'
+    | '/api/admin/store-hours'
     | '/api/orders/$orderId'
+    | '/api/special-sensi/image'
     | '/api/admin/orders/$orderId'
+    | '/api/admin/orders/archive'
     | '/api/admin/orders/live'
     | '/api/admin/products/$productId'
+    | '/api/admin/special-sensi/upload'
+    | '/api/admin/special-sensi/upload-abort'
+    | '/api/admin/special-sensi/upload-complete'
+    | '/api/admin/special-sensi/upload-part'
+    | '/api/offers/$offerId/image'
     | '/api/orders/$orderId/download'
     | '/api/orders/$orderId/generate'
+    | '/api/orders/$orderId/payment-proof'
+    | '/api/admin/orders/$orderId/proof'
   id:
     | '__root__'
     | '/'
     | '/generator'
     | '/store-admin'
+    | '/api/offers'
     | '/api/orders'
     | '/api/products'
     | '/api/setup-status'
+    | '/api/special-sensi'
+    | '/api/store-hours'
     | '/checkout/$orderId'
     | '/download/$orderId'
     | '/api/admin/login'
+    | '/api/admin/offers'
     | '/api/admin/orders'
     | '/api/admin/products'
+    | '/api/admin/special-sensi'
+    | '/api/admin/store-hours'
     | '/api/orders/$orderId'
+    | '/api/special-sensi/image'
     | '/api/admin/orders/$orderId'
+    | '/api/admin/orders/archive'
     | '/api/admin/orders/live'
     | '/api/admin/products/$productId'
+    | '/api/admin/special-sensi/upload'
+    | '/api/admin/special-sensi/upload-abort'
+    | '/api/admin/special-sensi/upload-complete'
+    | '/api/admin/special-sensi/upload-part'
+    | '/api/offers/$offerId/image'
     | '/api/orders/$orderId/download'
     | '/api/orders/$orderId/generate'
+    | '/api/orders/$orderId/payment-proof'
+    | '/api/admin/orders/$orderId/proof'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   GeneratorRoute: typeof GeneratorRoute
   StoreAdminRoute: typeof StoreAdminRoute
+  ApiOffersRoute: typeof ApiOffersRouteWithChildren
   ApiOrdersRoute: typeof ApiOrdersRouteWithChildren
   ApiProductsRoute: typeof ApiProductsRoute
   ApiSetupStatusRoute: typeof ApiSetupStatusRoute
+  ApiSpecialSensiRoute: typeof ApiSpecialSensiRouteWithChildren
+  ApiStoreHoursRoute: typeof ApiStoreHoursRoute
   CheckoutOrderIdRoute: typeof CheckoutOrderIdRoute
   DownloadOrderIdRoute: typeof DownloadOrderIdRoute
   ApiAdminLoginRoute: typeof ApiAdminLoginRoute
+  ApiAdminOffersRoute: typeof ApiAdminOffersRoute
   ApiAdminOrdersRoute: typeof ApiAdminOrdersRouteWithChildren
   ApiAdminProductsRoute: typeof ApiAdminProductsRouteWithChildren
+  ApiAdminSpecialSensiRoute: typeof ApiAdminSpecialSensiRouteWithChildren
+  ApiAdminStoreHoursRoute: typeof ApiAdminStoreHoursRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -271,6 +463,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoreAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/offers': {
+      id: '/api/offers'
+      path: '/api/offers'
+      fullPath: '/api/offers'
+      preLoaderRoute: typeof ApiOffersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/orders': {
       id: '/api/orders'
       path: '/api/orders'
@@ -290,6 +489,20 @@ declare module '@tanstack/react-router' {
       path: '/api/setup-status'
       fullPath: '/api/setup-status'
       preLoaderRoute: typeof ApiSetupStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/special-sensi': {
+      id: '/api/special-sensi'
+      path: '/api/special-sensi'
+      fullPath: '/api/special-sensi'
+      preLoaderRoute: typeof ApiSpecialSensiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/store-hours': {
+      id: '/api/store-hours'
+      path: '/api/store-hours'
+      fullPath: '/api/store-hours'
+      preLoaderRoute: typeof ApiStoreHoursRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/checkout/$orderId': {
@@ -313,6 +526,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/admin/offers': {
+      id: '/api/admin/offers'
+      path: '/api/admin/offers'
+      fullPath: '/api/admin/offers'
+      preLoaderRoute: typeof ApiAdminOffersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/admin/orders': {
       id: '/api/admin/orders'
       path: '/api/admin/orders'
@@ -327,6 +547,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminProductsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/admin/special-sensi': {
+      id: '/api/admin/special-sensi'
+      path: '/api/admin/special-sensi'
+      fullPath: '/api/admin/special-sensi'
+      preLoaderRoute: typeof ApiAdminSpecialSensiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/store-hours': {
+      id: '/api/admin/store-hours'
+      path: '/api/admin/store-hours'
+      fullPath: '/api/admin/store-hours'
+      preLoaderRoute: typeof ApiAdminStoreHoursRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/orders/$orderId': {
       id: '/api/orders/$orderId'
       path: '/$orderId'
@@ -334,11 +568,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOrdersOrderIdRouteImport
       parentRoute: typeof ApiOrdersRoute
     }
+    '/api/special-sensi/image': {
+      id: '/api/special-sensi/image'
+      path: '/image'
+      fullPath: '/api/special-sensi/image'
+      preLoaderRoute: typeof ApiSpecialSensiImageRouteImport
+      parentRoute: typeof ApiSpecialSensiRoute
+    }
     '/api/admin/orders/$orderId': {
       id: '/api/admin/orders/$orderId'
       path: '/$orderId'
       fullPath: '/api/admin/orders/$orderId'
       preLoaderRoute: typeof ApiAdminOrdersOrderIdRouteImport
+      parentRoute: typeof ApiAdminOrdersRoute
+    }
+    '/api/admin/orders/archive': {
+      id: '/api/admin/orders/archive'
+      path: '/archive'
+      fullPath: '/api/admin/orders/archive'
+      preLoaderRoute: typeof ApiAdminOrdersArchiveRouteImport
       parentRoute: typeof ApiAdminOrdersRoute
     }
     '/api/admin/orders/live': {
@@ -355,6 +603,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminProductsProductIdRouteImport
       parentRoute: typeof ApiAdminProductsRoute
     }
+    '/api/admin/special-sensi/upload': {
+      id: '/api/admin/special-sensi/upload'
+      path: '/upload'
+      fullPath: '/api/admin/special-sensi/upload'
+      preLoaderRoute: typeof ApiAdminSpecialSensiUploadRouteImport
+      parentRoute: typeof ApiAdminSpecialSensiRoute
+    }
+    '/api/admin/special-sensi/upload-abort': {
+      id: '/api/admin/special-sensi/upload-abort'
+      path: '/upload-abort'
+      fullPath: '/api/admin/special-sensi/upload-abort'
+      preLoaderRoute: typeof ApiAdminSpecialSensiUploadAbortRouteImport
+      parentRoute: typeof ApiAdminSpecialSensiRoute
+    }
+    '/api/admin/special-sensi/upload-complete': {
+      id: '/api/admin/special-sensi/upload-complete'
+      path: '/upload-complete'
+      fullPath: '/api/admin/special-sensi/upload-complete'
+      preLoaderRoute: typeof ApiAdminSpecialSensiUploadCompleteRouteImport
+      parentRoute: typeof ApiAdminSpecialSensiRoute
+    }
+    '/api/admin/special-sensi/upload-part': {
+      id: '/api/admin/special-sensi/upload-part'
+      path: '/upload-part'
+      fullPath: '/api/admin/special-sensi/upload-part'
+      preLoaderRoute: typeof ApiAdminSpecialSensiUploadPartRouteImport
+      parentRoute: typeof ApiAdminSpecialSensiRoute
+    }
+    '/api/offers/$offerId/image': {
+      id: '/api/offers/$offerId/image'
+      path: '/$offerId/image'
+      fullPath: '/api/offers/$offerId/image'
+      preLoaderRoute: typeof ApiOffersOfferIdImageRouteImport
+      parentRoute: typeof ApiOffersRoute
+    }
     '/api/orders/$orderId/download': {
       id: '/api/orders/$orderId/download'
       path: '/download'
@@ -369,17 +652,45 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOrdersOrderIdGenerateRouteImport
       parentRoute: typeof ApiOrdersOrderIdRoute
     }
+    '/api/orders/$orderId/payment-proof': {
+      id: '/api/orders/$orderId/payment-proof'
+      path: '/payment-proof'
+      fullPath: '/api/orders/$orderId/payment-proof'
+      preLoaderRoute: typeof ApiOrdersOrderIdPaymentProofRouteImport
+      parentRoute: typeof ApiOrdersOrderIdRoute
+    }
+    '/api/admin/orders/$orderId/proof': {
+      id: '/api/admin/orders/$orderId/proof'
+      path: '/proof'
+      fullPath: '/api/admin/orders/$orderId/proof'
+      preLoaderRoute: typeof ApiAdminOrdersOrderIdProofRouteImport
+      parentRoute: typeof ApiAdminOrdersOrderIdRoute
+    }
   }
 }
+
+interface ApiOffersRouteChildren {
+  ApiOffersOfferIdImageRoute: typeof ApiOffersOfferIdImageRoute
+}
+
+const ApiOffersRouteChildren: ApiOffersRouteChildren = {
+  ApiOffersOfferIdImageRoute: ApiOffersOfferIdImageRoute,
+}
+
+const ApiOffersRouteWithChildren = ApiOffersRoute._addFileChildren(
+  ApiOffersRouteChildren,
+)
 
 interface ApiOrdersOrderIdRouteChildren {
   ApiOrdersOrderIdDownloadRoute: typeof ApiOrdersOrderIdDownloadRoute
   ApiOrdersOrderIdGenerateRoute: typeof ApiOrdersOrderIdGenerateRoute
+  ApiOrdersOrderIdPaymentProofRoute: typeof ApiOrdersOrderIdPaymentProofRoute
 }
 
 const ApiOrdersOrderIdRouteChildren: ApiOrdersOrderIdRouteChildren = {
   ApiOrdersOrderIdDownloadRoute: ApiOrdersOrderIdDownloadRoute,
   ApiOrdersOrderIdGenerateRoute: ApiOrdersOrderIdGenerateRoute,
+  ApiOrdersOrderIdPaymentProofRoute: ApiOrdersOrderIdPaymentProofRoute,
 }
 
 const ApiOrdersOrderIdRouteWithChildren =
@@ -397,13 +708,40 @@ const ApiOrdersRouteWithChildren = ApiOrdersRoute._addFileChildren(
   ApiOrdersRouteChildren,
 )
 
+interface ApiSpecialSensiRouteChildren {
+  ApiSpecialSensiImageRoute: typeof ApiSpecialSensiImageRoute
+}
+
+const ApiSpecialSensiRouteChildren: ApiSpecialSensiRouteChildren = {
+  ApiSpecialSensiImageRoute: ApiSpecialSensiImageRoute,
+}
+
+const ApiSpecialSensiRouteWithChildren = ApiSpecialSensiRoute._addFileChildren(
+  ApiSpecialSensiRouteChildren,
+)
+
+interface ApiAdminOrdersOrderIdRouteChildren {
+  ApiAdminOrdersOrderIdProofRoute: typeof ApiAdminOrdersOrderIdProofRoute
+}
+
+const ApiAdminOrdersOrderIdRouteChildren: ApiAdminOrdersOrderIdRouteChildren = {
+  ApiAdminOrdersOrderIdProofRoute: ApiAdminOrdersOrderIdProofRoute,
+}
+
+const ApiAdminOrdersOrderIdRouteWithChildren =
+  ApiAdminOrdersOrderIdRoute._addFileChildren(
+    ApiAdminOrdersOrderIdRouteChildren,
+  )
+
 interface ApiAdminOrdersRouteChildren {
-  ApiAdminOrdersOrderIdRoute: typeof ApiAdminOrdersOrderIdRoute
+  ApiAdminOrdersOrderIdRoute: typeof ApiAdminOrdersOrderIdRouteWithChildren
+  ApiAdminOrdersArchiveRoute: typeof ApiAdminOrdersArchiveRoute
   ApiAdminOrdersLiveRoute: typeof ApiAdminOrdersLiveRoute
 }
 
 const ApiAdminOrdersRouteChildren: ApiAdminOrdersRouteChildren = {
-  ApiAdminOrdersOrderIdRoute: ApiAdminOrdersOrderIdRoute,
+  ApiAdminOrdersOrderIdRoute: ApiAdminOrdersOrderIdRouteWithChildren,
+  ApiAdminOrdersArchiveRoute: ApiAdminOrdersArchiveRoute,
   ApiAdminOrdersLiveRoute: ApiAdminOrdersLiveRoute,
 }
 
@@ -422,18 +760,42 @@ const ApiAdminProductsRouteChildren: ApiAdminProductsRouteChildren = {
 const ApiAdminProductsRouteWithChildren =
   ApiAdminProductsRoute._addFileChildren(ApiAdminProductsRouteChildren)
 
+interface ApiAdminSpecialSensiRouteChildren {
+  ApiAdminSpecialSensiUploadRoute: typeof ApiAdminSpecialSensiUploadRoute
+  ApiAdminSpecialSensiUploadAbortRoute: typeof ApiAdminSpecialSensiUploadAbortRoute
+  ApiAdminSpecialSensiUploadCompleteRoute: typeof ApiAdminSpecialSensiUploadCompleteRoute
+  ApiAdminSpecialSensiUploadPartRoute: typeof ApiAdminSpecialSensiUploadPartRoute
+}
+
+const ApiAdminSpecialSensiRouteChildren: ApiAdminSpecialSensiRouteChildren = {
+  ApiAdminSpecialSensiUploadRoute: ApiAdminSpecialSensiUploadRoute,
+  ApiAdminSpecialSensiUploadAbortRoute: ApiAdminSpecialSensiUploadAbortRoute,
+  ApiAdminSpecialSensiUploadCompleteRoute:
+    ApiAdminSpecialSensiUploadCompleteRoute,
+  ApiAdminSpecialSensiUploadPartRoute: ApiAdminSpecialSensiUploadPartRoute,
+}
+
+const ApiAdminSpecialSensiRouteWithChildren =
+  ApiAdminSpecialSensiRoute._addFileChildren(ApiAdminSpecialSensiRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   GeneratorRoute: GeneratorRoute,
   StoreAdminRoute: StoreAdminRoute,
+  ApiOffersRoute: ApiOffersRouteWithChildren,
   ApiOrdersRoute: ApiOrdersRouteWithChildren,
   ApiProductsRoute: ApiProductsRoute,
   ApiSetupStatusRoute: ApiSetupStatusRoute,
+  ApiSpecialSensiRoute: ApiSpecialSensiRouteWithChildren,
+  ApiStoreHoursRoute: ApiStoreHoursRoute,
   CheckoutOrderIdRoute: CheckoutOrderIdRoute,
   DownloadOrderIdRoute: DownloadOrderIdRoute,
   ApiAdminLoginRoute: ApiAdminLoginRoute,
+  ApiAdminOffersRoute: ApiAdminOffersRoute,
   ApiAdminOrdersRoute: ApiAdminOrdersRouteWithChildren,
   ApiAdminProductsRoute: ApiAdminProductsRouteWithChildren,
+  ApiAdminSpecialSensiRoute: ApiAdminSpecialSensiRouteWithChildren,
+  ApiAdminStoreHoursRoute: ApiAdminStoreHoursRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

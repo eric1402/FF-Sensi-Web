@@ -5,10 +5,12 @@ export interface LiveAdminOrder {
   id: string
   product: string
   product_title: string | null
+  customer_name: string | null
   amount_inr: number
   status: 'pending' | 'paid' | 'rejected'
   device_profile: { deviceModel?: string; platform?: string; ram?: string } | null
   created_at: Date
+  admin_archived_at: Date | null
 }
 
 export async function sealAdminOrdersQuery() {
@@ -20,7 +22,7 @@ export async function sealAdminOrdersQuery() {
   const databaseName = new URL(databaseUrl).pathname.replace(/^\//, '') || 'neondb'
   const realtime = createRealtime({ secret, db: databaseName })
   const query = rawSql<LiveAdminOrder>(`
-    SELECT id, product, product_title, amount_inr, status, device_profile, created_at
+    SELECT id, product, product_title, customer_name, amount_inr, status, device_profile, created_at, admin_archived_at
     FROM sensi_orders
     ORDER BY created_at DESC
     LIMIT 200

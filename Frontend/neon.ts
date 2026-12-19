@@ -10,6 +10,21 @@ export default defineConfig({
     // "private" is the default; use "public_read" for anonymous reads
     uploads: { access: "private" },
   },
+  functions: {
+    expirepending: {
+      name: "Expire unapproved orders",
+      source: "src/neon-functions/expire-pending-approvals.ts",
+    },
+  },
+  triggers: {
+    expirependingminute: {
+      type: "schedule",
+      function: "expirepending",
+      cron: "* * * * *",
+      functionPath: "/",
+      enabled: true,
+    },
+  },
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {
