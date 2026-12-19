@@ -76,6 +76,8 @@ interface AdminProduct {
   minimum_price_inr: number
   is_available: boolean
   has_pdf: boolean
+  has_image?: boolean
+  image_url?: string
   file_name?: string | null
 }
 
@@ -356,36 +358,49 @@ function ApkProductEditor({ product, token, onSaved }: { product?: AdminProduct;
   const [price, setPrice] = useState(String(product?.price_inr ?? 0))
   const [available, setAvailable] = useState(product?.is_available ?? false)
   const [file, setFile] = useState<File | null>(null)
+  const [image, setImage] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState(product?.image_url ?? '')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   useEffect(() => {
     if (!product) return
     setTitle(product.title); setPrice(String(product.price_inr)); setAvailable(product.is_available)
   }, [product])
+  useEffect(() => {
+    if (!image) { setImagePreview(product?.image_url ?? ''); return }
+    const objectUrl = URL.createObjectURL(image)
+    setImagePreview(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [image, product?.image_url])
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setMessage('')
     try {
       if (!product) throw new Error('APK product settings are unavailable')
+      if (file && file.size > 500 * 1024 * 1024) throw new Error('APK must be 500 MB or smaller')
+      if (image && image.size > 3 * 1024 * 1024) throw new Error('Product image must be 3 MB or smaller')
       const key = file ? await uploadApkFile(file, token, product.id) : undefined
       const form = new FormData()
       form.set('title', title); form.set('priceInr', price); form.set('isAvailable', String(available))
       if (key && file) { form.set('pdfKey', key); form.set('fileName', file.name) }
+      if (image) form.set('image', image)
       const response = await fetch(`/api/admin/products/${encodeURIComponent(product.id)}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
       const body = await response.json().catch(() => null) as { product?: AdminProduct; error?: string } | null
       if (!response.ok || !body?.product) throw new Error(body?.error || 'Could not save APK product settings')
-      onSaved(body.product); setFile(null); setMessage('Saved')
+      onSaved(body.product); setFile(null); setImage(null); setMessage('Saved')
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Could not save APK product') }
     finally { setSaving(false) }
   }
   return <form onSubmit={(event) => void save(event)} className="surface-card rounded-2xl p-5">
     <h2 className="font-display text-xl font-bold">APK product card</h2>
-    <p className="mt-1 text-xs text-zinc-400">Set its title and any whole-rupee price, including ₹0. APK files are uploaded in chunks, with a 10 GB per-file maximum.</p>
+    <p className="mt-1 text-xs text-zinc-400">Set its title, image, and any whole-rupee price, including ₹0. APK files are uploaded in chunks, up to 500 MB.</p>
     <div className="mt-5 grid gap-4 sm:grid-cols-2">
       <label className="text-xs text-zinc-300">Product title<input required minLength={2} maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" /></label>
       <label className="text-xs text-zinc-300">Price (₹)<input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm" /></label>
       <label className="text-xs text-zinc-300 sm:col-span-2">APK file {product?.has_pdf ? `· current: ${product.file_name || 'uploaded APK'}` : '· required before it goes live'}<input type="file" accept=".apk,application/vnd.android.package-archive,application/zip,application/octet-stream" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-white/15 bg-black/50 px-2 py-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-white" /><span className="mt-1 block text-zinc-500">Check that you trust the APK and its permissions before publishing it.</span></label>
+      <label className="text-xs text-zinc-300 sm:col-span-2">Card image {product?.has_image ? '· uploaded, choose another to replace' : '· optional'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-white/15 bg-black/50 px-2 py-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-white" /><span className="mt-1 block text-zinc-500">PNG, JPEG, or WebP · up to 3 MB. Image replaces the current card image when saved.</span></label>
     </div>
+    {imagePreview ? <img src={imagePreview} alt="APK product card preview" className="mt-4 aspect-video w-full max-w-lg rounded-xl border border-white/10 bg-black object-cover" /> : null}
     <label className="mt-4 inline-flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show APK card in the store</label>
     <div className="mt-4 flex items-center gap-3"><button type="submit" disabled={saving} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-rose-700 px-4 py-2 text-sm font-bold disabled:opacity-50">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Save APK settings</button>{message ? <p role="status" className={`text-xs ${message === 'Saved' ? 'text-emerald-300' : 'text-rose-300'}`}>{message}</p> : null}</div>
   </form>

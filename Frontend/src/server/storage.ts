@@ -61,14 +61,14 @@ function storageClient() {
 }
 
 const SPECIAL_SENSI_CHUNK_SIZE = 3 * 1024 * 1024
-const APK_MAX_SIZE = 10 * 1024 * 1024 * 1024
+const APK_MAX_SIZE = 500 * 1024 * 1024
 const SPECIAL_SENSI_SESSION_PATTERN = /^[a-f0-9-]{36}$/
 
 type UploadAsset = 'pdf' | 'image' | 'apk'
 function validateSpecialSensiUpload(input: { asset: UploadAsset; contentType: string; size: number }) {
   const maxSize = input.asset === 'pdf' ? 10 * 1024 * 1024 : input.asset === 'image' ? 3 * 1024 * 1024 : APK_MAX_SIZE
   if (!Number.isInteger(input.size) || input.size < 8 || input.size > maxSize) {
-    throw new Error(input.asset === 'pdf' ? 'PDF must be 10 MB or smaller' : 'Sensi screenshot must be 3 MB or smaller')
+    throw new Error(input.asset === 'pdf' ? 'PDF must be 10 MB or smaller' : input.asset === 'image' ? 'Sensi screenshot must be 3 MB or smaller' : 'APK must be 500 MB or smaller')
   }
   if (input.asset === 'pdf' && input.contentType !== 'application/pdf') throw new Error('Choose a PDF file')
   if (input.asset === 'apk' && !['application/vnd.android.package-archive', 'application/octet-stream', 'application/zip'].includes(input.contentType)) throw new Error('Choose an Android APK file')
@@ -282,6 +282,37 @@ export async function uploadSpecialSensiImage(bytes: Buffer, contentType: string
   const key = `products/special-sensi/${randomUUID()}.${extension}`
   await storageClient().send(new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: bytes, ContentType: contentType, CacheControl: 'private, no-store' }))
   return key
+}
+
+export async function uploadProductImage(productId: string, bytes: Buffer, contentType: string) {
+  if (!/^[a-z0-9-]{2,48}$/.test(productId)) throw new Error('Invalid product ID')
+  if (bytes.byteLength < 12 || bytes.byteLength > 3 * 1024 * 1024) throw new Error('Choose a product image up to 3 MB')
+  const validPng = contentType === 'image/png' && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  const validJpeg = contentType === 'image/jpeg' && bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+  const validWebp = contentType === 'image/webp' && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+  if (!validPng && !validJpeg && !validWebp) throw new Error('Upload a valid PNG, JPEG, or WebP product image')
+  const extension = validPng ? 'png' : validJpeg ? 'jpg' : 'webp'
+  const key = `products/catalog/${productId}/image-${randomUUID()}.${extension}`
+  await storageClient().send(new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: bytes, ContentType: contentType, CacheControl: 'private, no-store' }))
+  return key
+}
+
+export async function getProductImageStream(productId: string, key: string) {
+  if (!/^[a-z0-9-]{2,48}$/.test(productId) || !new RegExp(`^products/catalog/${productId}/image-[a-f0-9-]+\\.(png|jpg|webp)$`).test(key)) {
+    throw new Error('Invalid product image key')
+  }
+  const result = await storageClient().send(new GetObjectCommand({ Bucket: BUCKET, Key: key }))
+  const body = result.Body as (typeof result.Body & { transformToWebStream?: () => ReadableStream<Uint8Array> }) | undefined
+  const stream = body?.transformToWebStream?.()
+  if (!stream || !result.ContentType || !['image/png', 'image/jpeg', 'image/webp'].includes(result.ContentType)) throw new Error('Product image is unavailable')
+  return { stream, contentType: result.ContentType, contentLength: result.ContentLength }
+}
+
+export async function deleteProductImage(productId: string, key: string) {
+  if (!/^[a-z0-9-]{2,48}$/.test(productId) || !new RegExp(`^products/catalog/${productId}/image-[a-f0-9-]+\\.(png|jpg|webp)$`).test(key)) {
+    throw new Error('Invalid product image key')
+  }
+  await storageClient().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }))
 }
 
 export async function getSpecialSensiImageStream(key: string) {

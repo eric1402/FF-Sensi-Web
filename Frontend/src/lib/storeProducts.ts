@@ -6,6 +6,7 @@ export interface PublicStoreProduct {
   is_available: boolean
   has_pdf: boolean
   file_name?: string | null
+  image_url?: string
 }
 
 export async function fetchStoreProducts() {

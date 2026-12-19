@@ -37,6 +37,7 @@ const sql = neon(process.env.DATABASE_URL)
 const realtimeUrl = process.env.NEON_REALTIME_URL
 const databaseName = new URL(process.env.DATABASE_URL).pathname.replace(/^\//, '') || 'neondb'
 let order
+let productImageKey
 let client
 let subscription
 
@@ -67,6 +68,16 @@ try {
     throw new Error('The private Brazilian PDF could not be read back as a PDF')
   }
   console.log(`PASS Object Storage: private PDF HEAD/GET verified (${bytes.byteLength} bytes).`)
+
+  const { deleteProductImage, getProductImageStream, uploadProductImage } = await import('../src/server/storage.ts')
+  const samplePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jgjcAAAAASUVORK5CYII=', 'base64')
+  productImageKey = await uploadProductImage('apk-app', samplePng, 'image/png')
+  const image = await getProductImageStream('apk-app', productImageKey)
+  const imageBytes = Buffer.from(await new Response(image.stream).arrayBuffer())
+  if (image.contentType !== 'image/png' || imageBytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new Error('The product card image did not round-trip from private storage')
+  }
+  console.log('PASS Object Storage: APK product image upload and stream read verified.')
 
   const accessToken = randomBytes(32).toString('hex')
   const id = `SS-VERIFY-${randomBytes(6).toString('hex').toUpperCase()}`
@@ -99,5 +110,9 @@ try {
   subscription?.unsubscribe()
   client?.close()
   if (order?.id) await sql`DELETE FROM sensi_orders WHERE id = ${order.id}`.catch(() => undefined)
+  if (productImageKey) {
+    const { deleteProductImage } = await import('../src/server/storage.ts')
+    await deleteProductImage('apk-app', productImageKey).catch(() => undefined)
+  }
   httpsAgent.destroy()
 }

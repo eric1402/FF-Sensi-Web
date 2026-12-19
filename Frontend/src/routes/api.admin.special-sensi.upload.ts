@@ -24,7 +24,7 @@ export const Route = createFileRoute('/api/admin/special-sensi/upload')({
       return Response.json(upload, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not prepare secure file upload'
-      const validation = /^(PDF|Sensi screenshot|Choose|This file)/.test(message)
+      const validation = /^(PDF|Sensi screenshot|APK|Choose|This file)/.test(message)
       if (!validation) {
         const details = error as { name?: string; Code?: string; code?: string; $metadata?: { httpStatusCode?: number } }
         console.error('Special Sensi upload ticket failed', {

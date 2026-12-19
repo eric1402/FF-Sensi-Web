@@ -26,7 +26,7 @@ export const Route = createFileRoute('/api/admin/special-sensi/upload-complete')
       return Response.json({ key }, { headers: { 'cache-control': 'no-store' } })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not finish the file upload'
-      const validation = /^(PDF|Sensi screenshot|Choose|Invalid|An upload chunk|This file)/.test(message)
+      const validation = /^(PDF|Sensi screenshot|APK|Choose|Invalid|An upload chunk|This file)/.test(message)
       return Response.json({ error: validation ? message : 'Could not finish the file upload. Please retry.' }, { status: validation ? 400 : 503 })
     }
   } } },

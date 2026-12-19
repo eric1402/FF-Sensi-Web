@@ -311,12 +311,16 @@ export function ProductCatalog({ onSelectFeaturedPack, onSelectProduct }: Produc
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {products.filter((product) => product.kind === 'apk' && product.is_available && product.has_pdf).map((product) => (
                 <article key={product.id} className="surface-card overflow-hidden rounded-2xl border border-rose-500/25">
-                  <div className="flex aspect-video items-center justify-center bg-gradient-to-br from-rose-950 via-zinc-950 to-black">
-                    <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-7 py-4 text-center">
-                      <p className="font-display text-3xl font-bold text-white">APK</p>
-                      <p className="mt-1 text-xs text-rose-200">Android app download</p>
+                  {product.image_url ? (
+                    <img src={product.image_url} alt={product.title} loading="lazy" decoding="async" className="aspect-video w-full bg-black object-cover" />
+                  ) : (
+                    <div className="flex aspect-video items-center justify-center bg-gradient-to-br from-rose-950 via-zinc-950 to-black">
+                      <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-7 py-4 text-center">
+                        <p className="font-display text-3xl font-bold text-white">APK</p>
+                        <p className="mt-1 text-xs text-rose-200">Android app download</p>
+                      </div>
                     </div>
-                  </div>
+                  )}
                   <div className="p-4">
                     <h3 className="font-display text-lg font-bold text-white">{product.title}</h3>
                     <p className="mt-2 text-sm text-zinc-400">{product.file_name || 'Android application package'} · ₹{product.price_inr}</p>

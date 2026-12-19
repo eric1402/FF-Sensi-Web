@@ -547,14 +547,32 @@ export async function authenticateAdminPassword(password: string, request: Reque
 
 export async function getPublicProducts() {
   await ensureOrderSchema()
-  return database()`SELECT id, title, kind, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name
+  const products = await database()`SELECT id, title, kind, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name, image_key
     FROM sensi_products WHERE id <> 'special-sensi' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
+  return products.map((product) => ({
+    id: product.id, title: product.title, kind: product.kind, price_inr: Number(product.price_inr),
+    is_available: product.is_available, has_pdf: product.has_pdf, file_name: product.file_name,
+    image_url: product.is_available && product.image_key ? `/api/products/${product.id}/image?v=${encodeURIComponent(String(product.image_key).split('/').pop() ?? '')}` : '',
+  }))
 }
 
 export async function getAdminProducts() {
   await ensureOrderSchema()
-  return database()`SELECT id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name
+  const products = await database()`SELECT id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name, image_key
     FROM sensi_products WHERE id <> 'special-sensi' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
+  return products.map((product) => ({
+    id: product.id, title: product.title, kind: product.kind, price_inr: Number(product.price_inr),
+    minimum_price_inr: Number(product.minimum_price_inr), is_available: product.is_available, has_pdf: product.has_pdf,
+    has_image: Boolean(product.image_key), file_name: product.file_name,
+    image_url: product.image_key ? `/api/products/${product.id}/image?v=${encodeURIComponent(String(product.image_key).split('/').pop() ?? '')}` : '',
+  }))
+}
+
+export async function getPublicProductImageKey(productId: string) {
+  if (!/^[a-z0-9-]{2,48}$/.test(productId)) return null
+  await ensureOrderSchema()
+  const [product] = await database()`SELECT image_key FROM sensi_products WHERE id = ${productId} AND image_key IS NOT NULL`
+  return product?.image_key ? String(product.image_key) : null
 }
 
 export async function getPublicSpecialSensi() {
@@ -757,10 +775,12 @@ export async function updateStoreProduct(input: {
   pdfKey?: string
   fileContentType?: string
   fileName?: string
+  imageKey?: string
+  imageContentType?: string
 }) {
   await ensureOrderSchema()
   const sql = database()
-  const [existing] = await sql`SELECT id, title, kind, minimum_price_inr, pdf_key, file_content_type, file_name FROM sensi_products WHERE id = ${input.id}`
+  const [existing] = await sql`SELECT id, title, kind, minimum_price_inr, pdf_key, file_content_type, file_name, image_key, image_content_type FROM sensi_products WHERE id = ${input.id}`
   if (!existing) return null
   if (!Number.isSafeInteger(input.priceInr) || input.priceInr < 0 || input.priceInr > 2147483647) {
     throw new Error('Price must be a whole number from ₹0 to ₹2,147,483,647')
@@ -772,10 +792,16 @@ export async function updateStoreProduct(input: {
   const [product] = await sql`UPDATE sensi_products SET
       title = ${title}, price_inr = ${input.priceInr}, minimum_price_inr = 0, is_available = ${input.isAvailable}, pdf_key = ${pdfKey},
       file_content_type = ${input.fileContentType ?? existing.file_content_type ?? null},
-      file_name = ${input.fileName ?? existing.file_name ?? null}, updated_at = now()
+      file_name = ${input.fileName ?? existing.file_name ?? null},
+      image_key = ${input.imageKey ?? existing.image_key ?? null},
+      image_content_type = ${input.imageContentType ?? existing.image_content_type ?? null}, updated_at = now()
     WHERE id = ${input.id}
-    RETURNING id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name`
-  return product ?? null
+    RETURNING id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf,
+      (image_key IS NOT NULL) AS has_image, file_name, image_key`
+  return product ? {
+    ...product,
+    image_url: product.image_key ? `/api/products/${product.id}/image?v=${encodeURIComponent(String(product.image_key).split('/').pop() ?? '')}` : '',
+  } : null
 }
 
 export function isDeviceProfile(value: unknown): value is DeviceProfileInput {

@@ -40,6 +40,7 @@ import { Route as ApiOffersOfferIdImageRouteImport } from './routes/api.offers.$
 import { Route as ApiOrdersOrderIdDownloadRouteImport } from './routes/api.orders.$orderId.download'
 import { Route as ApiOrdersOrderIdGenerateRouteImport } from './routes/api.orders.$orderId.generate'
 import { Route as ApiOrdersOrderIdPaymentProofRouteImport } from './routes/api.orders.$orderId.payment-proof'
+import { Route as ApiProductsProductIdImageRouteImport } from './routes/api.products.$productId.image'
 import { Route as ApiAdminOrdersOrderIdProofRouteImport } from './routes/api.admin.orders.$orderId.proof'
 
 const IndexRoute = IndexRouteImport.update({
@@ -205,6 +206,12 @@ const ApiOrdersOrderIdPaymentProofRoute =
     path: '/payment-proof',
     getParentRoute: () => ApiOrdersOrderIdRoute,
   } as any)
+const ApiProductsProductIdImageRoute =
+  ApiProductsProductIdImageRouteImport.update({
+    id: '/$productId/image',
+    path: '/$productId/image',
+    getParentRoute: () => ApiProductsRoute,
+  } as any)
 const ApiAdminOrdersOrderIdProofRoute =
   ApiAdminOrdersOrderIdProofRouteImport.update({
     id: '/proof',
@@ -218,7 +225,7 @@ export interface FileRoutesByFullPath {
   '/store-admin': typeof StoreAdminRoute
   '/api/offers': typeof ApiOffersRouteWithChildren
   '/api/orders': typeof ApiOrdersRouteWithChildren
-  '/api/products': typeof ApiProductsRoute
+  '/api/products': typeof ApiProductsRouteWithChildren
   '/api/setup-status': typeof ApiSetupStatusRoute
   '/api/special-sensi': typeof ApiSpecialSensiRouteWithChildren
   '/api/store-hours': typeof ApiStoreHoursRoute
@@ -244,6 +251,7 @@ export interface FileRoutesByFullPath {
   '/api/orders/$orderId/download': typeof ApiOrdersOrderIdDownloadRoute
   '/api/orders/$orderId/generate': typeof ApiOrdersOrderIdGenerateRoute
   '/api/orders/$orderId/payment-proof': typeof ApiOrdersOrderIdPaymentProofRoute
+  '/api/products/$productId/image': typeof ApiProductsProductIdImageRoute
   '/api/admin/orders/$orderId/proof': typeof ApiAdminOrdersOrderIdProofRoute
 }
 export interface FileRoutesByTo {
@@ -252,7 +260,7 @@ export interface FileRoutesByTo {
   '/store-admin': typeof StoreAdminRoute
   '/api/offers': typeof ApiOffersRouteWithChildren
   '/api/orders': typeof ApiOrdersRouteWithChildren
-  '/api/products': typeof ApiProductsRoute
+  '/api/products': typeof ApiProductsRouteWithChildren
   '/api/setup-status': typeof ApiSetupStatusRoute
   '/api/special-sensi': typeof ApiSpecialSensiRouteWithChildren
   '/api/store-hours': typeof ApiStoreHoursRoute
@@ -278,6 +286,7 @@ export interface FileRoutesByTo {
   '/api/orders/$orderId/download': typeof ApiOrdersOrderIdDownloadRoute
   '/api/orders/$orderId/generate': typeof ApiOrdersOrderIdGenerateRoute
   '/api/orders/$orderId/payment-proof': typeof ApiOrdersOrderIdPaymentProofRoute
+  '/api/products/$productId/image': typeof ApiProductsProductIdImageRoute
   '/api/admin/orders/$orderId/proof': typeof ApiAdminOrdersOrderIdProofRoute
 }
 export interface FileRoutesById {
@@ -287,7 +296,7 @@ export interface FileRoutesById {
   '/store-admin': typeof StoreAdminRoute
   '/api/offers': typeof ApiOffersRouteWithChildren
   '/api/orders': typeof ApiOrdersRouteWithChildren
-  '/api/products': typeof ApiProductsRoute
+  '/api/products': typeof ApiProductsRouteWithChildren
   '/api/setup-status': typeof ApiSetupStatusRoute
   '/api/special-sensi': typeof ApiSpecialSensiRouteWithChildren
   '/api/store-hours': typeof ApiStoreHoursRoute
@@ -313,6 +322,7 @@ export interface FileRoutesById {
   '/api/orders/$orderId/download': typeof ApiOrdersOrderIdDownloadRoute
   '/api/orders/$orderId/generate': typeof ApiOrdersOrderIdGenerateRoute
   '/api/orders/$orderId/payment-proof': typeof ApiOrdersOrderIdPaymentProofRoute
+  '/api/products/$productId/image': typeof ApiProductsProductIdImageRoute
   '/api/admin/orders/$orderId/proof': typeof ApiAdminOrdersOrderIdProofRoute
 }
 export interface FileRouteTypes {
@@ -349,6 +359,7 @@ export interface FileRouteTypes {
     | '/api/orders/$orderId/download'
     | '/api/orders/$orderId/generate'
     | '/api/orders/$orderId/payment-proof'
+    | '/api/products/$productId/image'
     | '/api/admin/orders/$orderId/proof'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -383,6 +394,7 @@ export interface FileRouteTypes {
     | '/api/orders/$orderId/download'
     | '/api/orders/$orderId/generate'
     | '/api/orders/$orderId/payment-proof'
+    | '/api/products/$productId/image'
     | '/api/admin/orders/$orderId/proof'
   id:
     | '__root__'
@@ -417,6 +429,7 @@ export interface FileRouteTypes {
     | '/api/orders/$orderId/download'
     | '/api/orders/$orderId/generate'
     | '/api/orders/$orderId/payment-proof'
+    | '/api/products/$productId/image'
     | '/api/admin/orders/$orderId/proof'
   fileRoutesById: FileRoutesById
 }
@@ -426,7 +439,7 @@ export interface RootRouteChildren {
   StoreAdminRoute: typeof StoreAdminRoute
   ApiOffersRoute: typeof ApiOffersRouteWithChildren
   ApiOrdersRoute: typeof ApiOrdersRouteWithChildren
-  ApiProductsRoute: typeof ApiProductsRoute
+  ApiProductsRoute: typeof ApiProductsRouteWithChildren
   ApiSetupStatusRoute: typeof ApiSetupStatusRoute
   ApiSpecialSensiRoute: typeof ApiSpecialSensiRouteWithChildren
   ApiStoreHoursRoute: typeof ApiStoreHoursRoute
@@ -659,6 +672,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOrdersOrderIdPaymentProofRouteImport
       parentRoute: typeof ApiOrdersOrderIdRoute
     }
+    '/api/products/$productId/image': {
+      id: '/api/products/$productId/image'
+      path: '/$productId/image'
+      fullPath: '/api/products/$productId/image'
+      preLoaderRoute: typeof ApiProductsProductIdImageRouteImport
+      parentRoute: typeof ApiProductsRoute
+    }
     '/api/admin/orders/$orderId/proof': {
       id: '/api/admin/orders/$orderId/proof'
       path: '/proof'
@@ -706,6 +726,18 @@ const ApiOrdersRouteChildren: ApiOrdersRouteChildren = {
 
 const ApiOrdersRouteWithChildren = ApiOrdersRoute._addFileChildren(
   ApiOrdersRouteChildren,
+)
+
+interface ApiProductsRouteChildren {
+  ApiProductsProductIdImageRoute: typeof ApiProductsProductIdImageRoute
+}
+
+const ApiProductsRouteChildren: ApiProductsRouteChildren = {
+  ApiProductsProductIdImageRoute: ApiProductsProductIdImageRoute,
+}
+
+const ApiProductsRouteWithChildren = ApiProductsRoute._addFileChildren(
+  ApiProductsRouteChildren,
 )
 
 interface ApiSpecialSensiRouteChildren {
@@ -784,7 +816,7 @@ const rootRouteChildren: RootRouteChildren = {
   StoreAdminRoute: StoreAdminRoute,
   ApiOffersRoute: ApiOffersRouteWithChildren,
   ApiOrdersRoute: ApiOrdersRouteWithChildren,
-  ApiProductsRoute: ApiProductsRoute,
+  ApiProductsRoute: ApiProductsRouteWithChildren,
   ApiSetupStatusRoute: ApiSetupStatusRoute,
   ApiSpecialSensiRoute: ApiSpecialSensiRouteWithChildren,
   ApiStoreHoursRoute: ApiStoreHoursRoute,

@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { isAdminRequest, updateStoreProduct } from '../server/orders'
-import { uploadProductPdf, verifyProductFile } from '../server/storage'
+import { uploadProductImage, uploadProductPdf, verifyProductFile } from '../server/storage'
 
 export const Route = createFileRoute('/api/admin/products/$productId')({
   server: {
@@ -13,7 +13,10 @@ export const Route = createFileRoute('/api/admin/products/$productId')({
           const isAvailable = form.get('isAvailable') === 'true'
           const title = String(form.get('title') ?? '')
           const file = form.get('pdf')
+          const image = form.get('image')
           let pdfKey: string | undefined
+          let imageKey: string | undefined
+          let imageContentType: string | undefined
           let fileContentType: string | undefined
           let fileName: string | undefined
           if (file instanceof File && file.size > 0) {
@@ -29,12 +32,16 @@ export const Route = createFileRoute('/api/admin/products/$productId')({
             fileContentType = verified.contentType
             fileName = String(form.get('fileName') ?? '')
           }
-          const product = await updateStoreProduct({ id: params.productId, title, priceInr, isAvailable, ...(pdfKey ? { pdfKey } : {}), ...(fileContentType ? { fileContentType } : {}), ...(fileName ? { fileName } : {}) })
+          if (image instanceof File && image.size > 0) {
+            imageContentType = image.type
+            imageKey = await uploadProductImage(params.productId, Buffer.from(await image.arrayBuffer()), imageContentType)
+          }
+          const product = await updateStoreProduct({ id: params.productId, title, priceInr, isAvailable, ...(pdfKey ? { pdfKey } : {}), ...(fileContentType ? { fileContentType } : {}), ...(fileName ? { fileName } : {}), ...(imageKey ? { imageKey, imageContentType } : {}) })
           if (!product) return Response.json({ error: 'Product not found' }, { status: 404 })
           return Response.json({ product }, { headers: { 'cache-control': 'no-store' } })
         } catch (reason) {
           const message = reason instanceof Error ? reason.message : 'Could not update product'
-          const status = message.startsWith('Price must') || message.includes('PDF') || message.includes('APK') || message.includes('file') || message.includes('Title') || message.includes('product ID') ? 400 : 503
+          const status = message.startsWith('Price must') || message.includes('PDF') || message.includes('APK') || message.includes('image') || message.includes('Image') || message.includes('file') || message.includes('Title') || message.includes('product ID') ? 400 : 503
           return Response.json({ error: message }, { status })
         }
       },
