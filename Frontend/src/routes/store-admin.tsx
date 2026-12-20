@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { createRealtimeClient } from '@neon/realtime/client'
-import { Archive, ArchiveRestore, BadgeCheck, Check, ChevronDown, CircleHelp, Clock3, CreditCard, ExternalLink, FileUp, FolderKanban, Gauge, LayoutDashboard, LoaderCircle, LockKeyhole, Menu, Package, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag, Store, Wallet, X, Zap } from 'lucide-react'
+import { Archive, ArchiveRestore, BadgeCheck, Check, ChevronDown, CircleHelp, Clock3, Copy, CreditCard, ExternalLink, Eye, FileUp, FolderKanban, Gauge, LayoutDashboard, LoaderCircle, LockKeyhole, Menu, Package, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag, Store, Wallet, X, Zap } from 'lucide-react'
 
 export const Route = createFileRoute('/store-admin')({ component: StoreAdminPage })
 
@@ -48,10 +48,47 @@ interface AdminStoreHours {
 }
 
 type AdminSection = 'dashboard' | 'orders' | 'data' | 'special-sensi' | 'apk' | 'offers' | 'website' | 'earnings'
-type OrderFilter = 'pending' | 'needs-proof' | 'all' | 'paid' | 'rejected'
+type OrderFilter = 'pending' | 'needs-proof' | 'uploaded' | 'all' | 'paid' | 'rejected'
 
 function OrderStatus({ status }: { status: AdminOrder['status'] }) {
   return <span className={`admin-status-pill status-${status}`}>{status === 'paid' ? 'Approved' : status === 'pending' ? 'Pending' : 'Rejected'}</span>
+}
+
+function ProofThumbnail({ orderId, token, onOpen }: { orderId: string; token: string; onOpen: () => void }) {
+  const host = useRef<HTMLDivElement>(null)
+  const [url, setUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const element = host.current
+    if (!element || failed) return
+    let disposed = false
+    let objectUrl = ''
+    const controller = new AbortController()
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/proof`, {
+          headers: { authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal,
+        })
+        if (!response.ok) throw new Error('Screenshot unavailable')
+        objectUrl = URL.createObjectURL(await response.blob())
+        if (!disposed) setUrl(objectUrl)
+      } catch (error) {
+        if (!disposed && !(error instanceof DOMException && error.name === 'AbortError')) setFailed(true)
+      }
+    }
+    if (typeof IntersectionObserver === 'undefined') void load()
+    else {
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); void load() }
+      }, { rootMargin: '240px' })
+      observer.observe(element)
+      return () => { disposed = true; controller.abort(); observer.disconnect(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+    }
+    return () => { disposed = true; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [failed, orderId, token])
+
+  return <div ref={host} className="admin-proof-thumb-wrap">{url ? <button type="button" onClick={onOpen} className="admin-proof-thumb" aria-label="View payment screenshot"><img src={url} alt="Uploaded payment screenshot thumbnail" /></button> : <button type="button" onClick={onOpen} className={`admin-proof-thumb-empty ${failed ? 'is-error' : ''}`}><CreditCard className="h-4 w-4" /><span>{failed ? 'View proof' : 'Loading proof'}</span></button>}</div>
 }
 
 function minutesToTime(value: number) {
@@ -670,6 +707,7 @@ function StoreAdminPage() {
   const [orderSearch, setOrderSearch] = useState('')
   const [proofImage, setProofImage] = useState('')
   const [selectedOrderId, setSelectedOrderId] = useState('')
+  const [copiedOrderId, setCopiedOrderId] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [viewedProof, setViewedProof] = useState('')
@@ -792,6 +830,9 @@ function StoreAdminPage() {
   }, [token])
 
   const review = async (id: string, action: 'approve' | 'reject') => {
+    const order = orders.find((item) => item.id === id)
+    const actionLabel = action === 'approve' ? 'approve this payment' : 'reject this order'
+    if (!window.confirm(`Are you sure you want to ${actionLabel}${order ? ` for ${order.product_title || order.product} · ₹${order.amount_inr}` : ''}?`)) return
     setUpdating(id)
     setError('')
     try {
@@ -931,17 +972,32 @@ function StoreAdminPage() {
     ? selectedEarningDate
     : latestEarningDate
   const selectedEarning = summary.daily_earnings.find((day) => day.earning_date === visibleEarningDate)
-  const visibleOrders = orders
+  const searchedOrders = orders
     .filter((order) => Boolean(order.admin_archived_at) === showCleared)
-    .filter((order) => orderFilter === 'all'
-      || (orderFilter === 'pending' && order.status === 'pending' && order.payment_proof_status === 'manual_review')
-      || (orderFilter === 'needs-proof' && order.status === 'pending' && !order.has_payment_proof)
-      || order.status === orderFilter)
     .filter((order) => !normalizedOrderSearch || [order.id, order.customer_name, order.product_title, order.product]
       .some((value) => String(value ?? '').toLocaleLowerCase().includes(normalizedOrderSearch)))
+  const matchesOrderFilter = (order: AdminOrder, filter: OrderFilter) => filter === 'all'
+    || (filter === 'pending' && order.status === 'pending' && order.payment_proof_status === 'manual_review')
+    || (filter === 'needs-proof' && order.status === 'pending' && !order.has_payment_proof)
+    || (filter === 'uploaded' && Boolean(order.has_payment_proof))
+    || (filter === 'paid' && order.status === 'paid')
+    || (filter === 'rejected' && order.status === 'rejected')
+  const visibleOrders = searchedOrders
+    .filter((order) => matchesOrderFilter(order, orderFilter))
     .sort((left, right) => orderFilter === 'all' && left.status !== right.status
       ? (left.status === 'pending' ? -1 : right.status === 'pending' ? 1 : 0)
       : new Date(right.created_at).getTime() - new Date(left.created_at).getTime())
+  const uploadedProofCount = orders.filter((order) => Boolean(order.has_payment_proof)).length
+  const orderStats: { label: string; value: number | string; note: string; icon: typeof ShoppingBag; tone: string }[] = [
+    { label: 'Total Orders', value: summary.total_order_count, note: 'All customer orders', icon: ShoppingBag, tone: 'blue' },
+    { label: 'Approved', value: summary.approved_order_count, note: 'Payments approved', icon: BadgeCheck, tone: 'green' },
+    { label: 'Rejected', value: summary.rejected_order_count, note: 'Payments rejected', icon: CircleHelp, tone: 'red' },
+    { label: 'SS Uploaded', value: uploadedProofCount, note: 'Loaded orders with proof', icon: CreditCard, tone: 'sky' },
+  ]
+  const copyOrderId = async (id: string) => {
+    try { await navigator.clipboard.writeText(id); setCopiedOrderId(id); window.setTimeout(() => setCopiedOrderId((current) => current === id ? '' : current), 1800) }
+    catch { setError('Could not copy the order ID. Please select it and copy manually.') }
+  }
 
   const navigation: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -1127,12 +1183,25 @@ function StoreAdminPage() {
               </div>
             </> : null}
             {activeSection === 'orders' ? <>
-              <div className="admin-page-heading"><div><p className="admin-eyebrow">PAYMENTS & FULFILMENT</p><h1>Orders Management</h1><p>Review payment proofs and manage customer orders.</p></div><button type="button" onClick={() => void refresh(token)} disabled={loading} className="admin-secondary-button"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button></div>
-              <section className="admin-panel-card admin-orders-panel"><div className="admin-orders-toolbar"><label className="admin-search"><Search className="h-4 w-4" /><input type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Search order ID, payer or product" /></label><label className="admin-cleared-toggle"><input type="checkbox" checked={showCleared} onChange={(event) => setShowCleared(event.target.checked)} /> Show cleared orders</label><div className="admin-toolbar-actions">{showCleared ? null : <><button type="button" onClick={() => void setArchived('paid', 'clear')} disabled={Boolean(updating) || loading} className="admin-secondary-button"><Archive className="h-4 w-4" /> Clear paid</button><button type="button" onClick={() => void setArchived('rejected', 'clear')} disabled={Boolean(updating) || loading} className="admin-secondary-button"><Archive className="h-4 w-4" /> Clear rejected</button></>}</div></div>
-                <div className="admin-filter-row" role="group" aria-label="Filter orders by status">{(['pending', 'needs-proof', 'all', 'paid', 'rejected'] as const).map((filter) => <button key={filter} type="button" aria-pressed={orderFilter === filter} onClick={() => setOrderFilter(filter)} className={`admin-filter-chip ${orderFilter === filter ? 'is-selected' : ''}`}>{filter === 'pending' ? `For your approval · ${orders.filter((order) => order.status === 'pending' && order.payment_proof_status === 'manual_review' && Boolean(order.admin_archived_at) === showCleared).length}` : filter === 'needs-proof' ? `Needs screenshot · ${orders.filter((order) => order.status === 'pending' && !order.has_payment_proof && Boolean(order.admin_archived_at) === showCleared).length}` : filter === 'paid' ? 'Paid' : filter === 'all' ? 'All orders' : 'Rejected'}</button>)}</div>
-                <p className="admin-orders-note">Cleared orders remain in history and earnings. Screenshot review is required before payment approval.</p>
-                <div className="admin-table-scroll"><table className="admin-table admin-orders-table"><thead><tr><th>Order ID</th><th>Customer / payer</th><th>Product</th><th>Amount</th><th>Payment screenshot</th><th>Payment status</th><th>Created date</th><th>Actions</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id}><td><span className="font-mono text-xs text-slate-500" title={order.id}>{order.id.slice(0, 13)}</span>{order.admin_archived_at ? <span className="admin-cleared-tag">Cleared</span> : null}</td><td><span className="font-semibold text-slate-800">{order.customer_name || 'Name not provided'}</span></td><td><span className="admin-product-cell">{order.product_title || (order.product === 'generator' ? 'Device Sensi Generator' : order.product)}</span>{order.device_profile ? <small>{order.device_profile.deviceModel} · {order.device_profile.ram}</small> : null}</td><td className="whitespace-nowrap font-bold">₹{Number(order.amount_inr).toLocaleString('en-IN')}</td><td>{order.has_payment_proof ? <button type="button" onClick={() => void openProof(order.id)} className="admin-proof-button"><CreditCard className="h-3.5 w-3.5" /> View screenshot</button> : <span className="admin-proof-missing">Not uploaded</span>}{order.payment_proof_uploaded_at && order.status === 'pending' ? <small className="admin-timer">Auto-reject in {formatShortTimer(new Date(order.payment_proof_uploaded_at).getTime() + 15 * 60_000 - Date.now())}</small> : null}</td><td><OrderStatus status={order.status} /></td><td><span className="whitespace-nowrap text-xs text-slate-500">{new Date(order.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span></td><td><div className="admin-order-actions"><button type="button" onClick={() => setSelectedOrderId(order.id)} className="admin-row-action">Details</button>{order.status === 'pending' ? <><button type="button" onClick={() => void review(order.id, 'approve')} disabled={updating === order.id || !order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}`} className="admin-approve-button"><Check className="h-3.5 w-3.5" /> Approve</button><button type="button" onClick={() => void review(order.id, 'reject')} disabled={updating === order.id} className="admin-reject-button"><X className="h-3.5 w-3.5" /> Reject</button></> : null}{order.admin_archived_at ? <button type="button" onClick={() => void setArchived(order.status as 'paid' | 'rejected', 'restore', order.id)} className="admin-row-action"><ArchiveRestore className="h-3.5 w-3.5" /> Restore</button> : null}</div></td></tr>)}{!visibleOrders.length ? <tr><td colSpan={8} className="admin-table-empty">{loading ? 'Loading orders…' : showCleared ? 'No cleared orders.' : 'No orders match these filters.'}</td></tr> : null}</tbody></table></div>
+              <div className="admin-page-heading"><div><p className="admin-eyebrow">PAYMENTS & FULFILMENT</p><h1>Orders Management</h1><p>Review payment proofs, manage approvals and track customer orders.</p></div><button type="button" onClick={() => void refresh(token)} disabled={loading} className="admin-secondary-button"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button></div>
+              <div className="admin-order-stat-grid">{orderStats.map(({ label, value, note, icon: Icon, tone }) => <article key={label} className={`admin-order-stat tone-${tone}`}><div className="admin-order-stat-icon"><Icon className="h-5 w-5" /></div><div className="min-w-0"><p>{label}</p><strong>{Number(value).toLocaleString('en-IN')}</strong><small>{note}</small></div></article>)}</div>
+              <section className="admin-panel-card admin-orders-panel"><div className="admin-orders-toolbar"><label className="admin-search"><Search className="h-4 w-4" /><input type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Search order ID, payer name or product..." /></label><label className="admin-cleared-toggle"><input type="checkbox" checked={showCleared} onChange={(event) => setShowCleared(event.target.checked)} /> Show cleared orders</label><div className="admin-toolbar-actions">{showCleared ? null : <><button type="button" onClick={() => void setArchived('paid', 'clear')} disabled={Boolean(updating) || loading} className="admin-secondary-button"><Archive className="h-4 w-4" /> Clear Paid</button><button type="button" onClick={() => void setArchived('rejected', 'clear')} disabled={Boolean(updating) || loading} className="admin-secondary-button"><Archive className="h-4 w-4" /> Clear Rejected</button></>}</div></div>
+                <div className="admin-filter-row" role="group" aria-label="Filter orders by status">{([['pending', 'For Your Approval'], ['needs-proof', 'Needs Screenshot'], ['uploaded', 'SS Uploaded'], ['all', 'All Orders'], ['paid', 'Paid'], ['rejected', 'Rejected']] as const).map(([filter, label]) => <button key={filter} type="button" aria-pressed={orderFilter === filter} onClick={() => setOrderFilter(filter)} className={`admin-filter-chip ${orderFilter === filter ? 'is-selected' : ''}`}><span>{label}</span><strong>{searchedOrders.filter((order) => matchesOrderFilter(order, filter)).length}</strong></button>)}</div>
+                <p className="admin-orders-note">Screenshot uploaded and payment approved are separate states. Approval remains manual; cleared orders remain in earnings and history.</p>
               </section>
+              <div className="admin-order-card-list">{visibleOrders.map((order) => {
+                const customer = order.customer_name?.trim() || 'Name not provided'
+                const productKind = products.find((product) => product.id === order.product)?.kind
+                const productType = productKind === 'apk' ? 'APK download' : productKind === 'generator' || order.product === 'generator' ? 'Sensi generator' : productKind === 'pdf' ? 'PDF download' : order.product.startsWith('special-') ? 'Special Sensi' : 'Digital product'
+                return <article key={order.id} className={`admin-order-card order-${order.status}`}>
+                  <section className="admin-order-card-section admin-order-customer"><div className="admin-customer-avatar">{customer === 'Name not provided' ? '?' : customer.charAt(0).toUpperCase()}</div><div className="admin-order-section-copy"><span className="admin-card-label">Customer / payer</span><strong className="admin-customer-name">{customer}</strong><small>{new Date(order.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</small></div></section>
+                  <section className="admin-order-card-section admin-order-info"><span className="admin-card-label">Order details</span><div className="admin-order-id-row"><code title={order.id}>{order.id}</code><button type="button" title={copiedOrderId === order.id ? 'Copied' : 'Copy order ID'} aria-label="Copy order ID" onClick={() => void copyOrderId(order.id)}>{copiedOrderId === order.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}</button></div><strong className="admin-order-product">{order.product_title || (order.product === 'generator' ? 'Device Sensi Generator' : order.product)}</strong><small>{productType} · <b>₹{Number(order.amount_inr).toLocaleString('en-IN')}</b></small>{order.device_profile ? <small>{order.device_profile.deviceModel} · {order.device_profile.platform} · {order.device_profile.ram}</small> : null}</section>
+                  <section className="admin-order-card-section admin-order-proof"><span className="admin-card-label">Payment screenshot</span>{order.has_payment_proof ? <div className="admin-proof-action-row"><ProofThumbnail key={`${order.id}:${order.payment_proof_uploaded_at ?? ''}`} orderId={order.id} token={token} onOpen={() => void openProof(order.id)} /><button type="button" onClick={() => void openProof(order.id)} className="admin-proof-view-button"><Eye className="h-4 w-4" /> View Screenshot</button></div> : <span className="admin-not-uploaded"><CreditCard className="h-4 w-4" /> Not Uploaded</span>}{order.payment_proof_uploaded_at && order.status === 'pending' ? <small className="admin-timer">Auto-reject in {formatShortTimer(new Date(order.payment_proof_uploaded_at).getTime() + 15 * 60_000 - Date.now())}</small> : null}</section>
+                  <section className="admin-order-card-section admin-order-state"><span className="admin-card-label">Payment status</span>{order.status === 'paid' ? <OrderStatus status="paid" /> : order.status === 'rejected' ? <OrderStatus status="rejected" /> : order.has_payment_proof ? <><span className="admin-order-state-pill is-review">For Approval</span><span className="admin-order-state-pill is-uploaded">SS Uploaded</span></> : <span className="admin-order-state-pill is-missing">Needs Screenshot</span>}{order.admin_archived_at ? <span className="admin-cleared-tag">Cleared</span> : null}</section>
+                  <section className="admin-order-card-section admin-order-details-action"><span className="admin-card-label">Details</span><button type="button" className="admin-details-button" onClick={() => setSelectedOrderId(order.id)}>View Details <ChevronDown className="h-4 w-4 -rotate-90" /></button></section>
+                  <section className="admin-order-card-section admin-order-actions-section"><span className="admin-card-label">Actions</span>{order.status === 'pending' ? <div className="admin-card-action-buttons"><button type="button" onClick={() => void review(order.id, 'approve')} disabled={updating === order.id || !order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}`} className="admin-approve-button"><Check className="h-4 w-4" /> Approve</button><button type="button" onClick={() => void review(order.id, 'reject')} disabled={updating === order.id} className="admin-reject-button"><X className="h-4 w-4" /> Reject</button>{!order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}` ? <small className="admin-approval-help">{order.has_payment_proof ? 'View screenshot to enable approval' : 'Screenshot required before approval'}</small> : null}</div> : order.admin_archived_at ? <button type="button" onClick={() => void setArchived(order.status as 'paid' | 'rejected', 'restore', order.id)} className="admin-details-button"><ArchiveRestore className="h-4 w-4" /> Restore order</button> : <span className="admin-readonly-label">No action required</span>}{updating === order.id ? <LoaderCircle className="mt-1 h-4 w-4 animate-spin text-blue-600" aria-label="Updating order" /> : null}</section>
+                </article>
+              })}{!visibleOrders.length ? <div className="admin-orders-empty"><div><ShoppingBag className="h-6 w-6" /></div><strong>{loading ? 'Loading orders…' : showCleared ? 'No cleared orders' : 'No orders match these filters'}</strong><span>Try another filter or clear your search to see more results.</span></div> : null}</div>
             </> : null}
               </div>
             </div>
@@ -1146,7 +1215,7 @@ function StoreAdminPage() {
           <div className="admin-order-modal" onClick={(event) => event.stopPropagation()}>
             <div className="admin-modal-heading"><div><p className="admin-eyebrow">ORDER REVIEW</p><h2>Order details</h2><p className="font-mono text-xs text-slate-500">{selectedOrder.id}</p></div><button type="button" className="admin-modal-close" aria-label="Close order details" onClick={() => { if (proofImage) URL.revokeObjectURL(proofImage); setProofImage(''); setSelectedOrderId('') }}><X className="h-5 w-5" /></button></div>
             <div className="admin-detail-grid"><div><span>Customer / payer</span><strong>{selectedOrder.customer_name || 'Name not provided'}</strong></div><div><span>Product</span><strong>{selectedOrder.product_title || selectedOrder.product}</strong></div><div><span>Exact amount</span><strong className="text-blue-700">₹{Number(selectedOrder.amount_inr).toLocaleString('en-IN')}</strong></div><div><span>Payment status</span><OrderStatus status={selectedOrder.status} /></div><div><span>Order created</span><strong>{new Date(selectedOrder.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</strong></div>{selectedOrder.payment_proof_uploaded_at ? <div><span>Screenshot uploaded</span><strong>{new Date(selectedOrder.payment_proof_uploaded_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</strong></div> : null}{selectedOrder.payment_reference ? <div><span>UPI reference</span><strong className="font-mono">{selectedOrder.payment_reference}</strong></div> : null}{selectedOrder.device_profile ? <div><span>Device details</span><strong>{selectedOrder.device_profile.deviceModel} · {selectedOrder.device_profile.platform} · {selectedOrder.device_profile.ram}</strong></div> : null}</div>
-            {selectedOrder.has_payment_proof ? <div className="admin-modal-proof">{proofImage ? <img src={proofImage} alt="Buyer uploaded payment screenshot" /> : <div className="admin-proof-placeholder"><CreditCard className="h-8 w-8" /><span>Payment screenshot is available for manual review.</span><button type="button" className="admin-primary-button" onClick={() => void openProof(selectedOrder.id)}>Load payment screenshot</button></div>}</div> : <div className="admin-modal-warning">Buyer has not uploaded a payment screenshot yet.</div>}
+            {selectedOrder.has_payment_proof ? <div className="admin-modal-proof">{proofImage ? <div className="admin-proof-original"><img src={proofImage} alt="Buyer uploaded payment screenshot" /><a href={proofImage} target="_blank" rel="noreferrer">Open original image <ExternalLink className="h-3.5 w-3.5" /></a></div> : <div className="admin-proof-placeholder"><CreditCard className="h-8 w-8" /><span>Payment screenshot is available for manual review.</span><button type="button" className="admin-primary-button" onClick={() => void openProof(selectedOrder.id)}>Load payment screenshot</button></div>}</div> : <div className="admin-modal-warning">Buyer has not uploaded a payment screenshot yet.</div>}
             {selectedOrder.payment_proof_reason ? <p className="mt-3 text-sm text-slate-500">Screenshot check: {selectedOrder.payment_proof_reason}</p> : null}
             {selectedOrder.status === 'pending' && selectedOrder.has_payment_proof ? <div className="admin-modal-actions"><button type="button" onClick={() => void review(selectedOrder.id, 'reject')} disabled={updating === selectedOrder.id} className="admin-reject-button"><X className="h-4 w-4" /> Reject payment</button><button type="button" onClick={() => void review(selectedOrder.id, 'approve')} disabled={updating === selectedOrder.id || viewedProof !== `${selectedOrder.id}:${selectedOrder.payment_proof_uploaded_at ?? ''}`} className="admin-approve-button"><Check className="h-4 w-4" /> {updating === selectedOrder.id ? 'Saving…' : 'Approve payment'}</button></div> : null}
           </div>
