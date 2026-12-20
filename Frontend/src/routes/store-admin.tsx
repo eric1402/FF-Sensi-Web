@@ -844,6 +844,11 @@ function StoreAdminPage() {
       })
       const body = await response.json() as { error?: string }
       if (!response.ok) throw new Error(body.error || 'Could not update this order')
+      if (action === 'approve') {
+        if (proofImage) URL.revokeObjectURL(proofImage)
+        setProofImage('')
+        setSelectedOrderId('')
+      }
       await refresh(token)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not update this order')
