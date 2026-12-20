@@ -382,8 +382,14 @@ export async function getAdminOrderSummary() {
   const sql = database()
   const [[summary], dailyEarnings] = await Promise.all([sql`
     SELECT
+      COUNT(*)::integer AS total_order_count,
       COUNT(*) FILTER (WHERE status = 'paid')::integer AS approved_order_count,
-      COALESCE(SUM(amount_inr) FILTER (WHERE status = 'paid'), 0)::bigint AS approved_amount_inr
+      COUNT(*) FILTER (WHERE status = 'rejected')::integer AS rejected_order_count,
+      COALESCE(SUM(amount_inr) FILTER (WHERE status = 'paid'), 0)::bigint AS approved_amount_inr,
+      COUNT(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date)::integer AS today_order_count,
+      COUNT(*) FILTER (WHERE status = 'paid' AND (paid_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date)::integer AS today_approved_order_count,
+      COUNT(*) FILTER (WHERE status = 'rejected' AND (reviewed_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date)::integer AS today_rejected_order_count,
+      COALESCE(SUM(amount_inr) FILTER (WHERE status = 'paid' AND (paid_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date), 0)::bigint AS today_approved_amount_inr
     FROM sensi_orders
   `, sql`
     WITH days AS (

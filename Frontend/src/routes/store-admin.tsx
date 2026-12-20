@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { createRealtimeClient } from '@neon/realtime/client'
-import { Archive, ArchiveRestore, Check, FileUp, LoaderCircle, LockKeyhole, RefreshCw, X, Store, LayoutDashboard, Package, SlidersHorizontal, Wallet } from 'lucide-react'
+import { Archive, ArchiveRestore, BadgeCheck, Check, ChevronDown, CircleHelp, Clock3, CreditCard, ExternalLink, FileUp, FolderKanban, Gauge, LayoutDashboard, LoaderCircle, LockKeyhole, Menu, Package, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag, Store, Wallet, X, Zap } from 'lucide-react'
 
 export const Route = createFileRoute('/store-admin')({ component: StoreAdminPage })
 
@@ -24,8 +24,14 @@ interface AdminOrder {
 }
 
 interface AdminSummary {
+  total_order_count: number | string
   approved_order_count: number | string
+  rejected_order_count: number | string
   approved_amount_inr: number | string
+  today_order_count: number | string
+  today_approved_order_count: number | string
+  today_rejected_order_count: number | string
+  today_approved_amount_inr: number | string
   daily_earnings: AdminEarningDay[]
 }
 
@@ -41,8 +47,12 @@ interface AdminStoreHours {
   manualMode: 'scheduled' | 'open' | 'closed'
 }
 
-type AdminSection = 'orders' | 'data' | 'special-sensi' | 'apk' | 'offers' | 'website' | 'earnings'
+type AdminSection = 'dashboard' | 'orders' | 'data' | 'special-sensi' | 'apk' | 'offers' | 'website' | 'earnings'
 type OrderFilter = 'pending' | 'needs-proof' | 'all' | 'paid' | 'rejected'
+
+function OrderStatus({ status }: { status: AdminOrder['status'] }) {
+  return <span className={`admin-status-pill status-${status}`}>{status === 'paid' ? 'Approved' : status === 'pending' ? 'Pending' : 'Rejected'}</span>
+}
 
 function minutesToTime(value: number) {
   return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
@@ -644,10 +654,10 @@ function StoreAdminPage() {
   const [token, setToken] = useState('')
   const [password, setPassword] = useState('')
   const [orders, setOrders] = useState<AdminOrder[]>([])
-  const [summary, setSummary] = useState<AdminSummary>({ approved_order_count: 0, approved_amount_inr: 0, daily_earnings: [] })
+  const [summary, setSummary] = useState<AdminSummary>({ total_order_count: 0, approved_order_count: 0, rejected_order_count: 0, approved_amount_inr: 0, today_order_count: 0, today_approved_order_count: 0, today_rejected_order_count: 0, today_approved_amount_inr: 0, daily_earnings: [] })
   const [products, setProducts] = useState<AdminProduct[]>([])
   const [storeHours, setStoreHours] = useState<AdminStoreHours>({ opensAtMinute: 660, closesAtMinute: 1200, manualMode: 'scheduled' })
-  const [activeSection, setActiveSection] = useState<AdminSection>('orders')
+  const [activeSection, setActiveSection] = useState<AdminSection>('dashboard')
   const [earningsView, setEarningsView] = useState<'per-day' | 'total'>('total')
   const [selectedEarningDate, setSelectedEarningDate] = useState('')
   const [savingHours, setSavingHours] = useState(false)
@@ -659,6 +669,9 @@ function StoreAdminPage() {
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('pending')
   const [orderSearch, setOrderSearch] = useState('')
   const [proofImage, setProofImage] = useState('')
+  const [selectedOrderId, setSelectedOrderId] = useState('')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [viewedProof, setViewedProof] = useState('')
   const [setup, setSetup] = useState<SetupStatus | null>(null)
   const liveClient = useRef<ReturnType<typeof createRealtimeClient> | null>(null)
@@ -709,8 +722,14 @@ function StoreAdminPage() {
       if (!response.ok) throw new Error(body.error || 'Admin access failed')
       setOrders(body.orders ?? [])
       setSummary({
+        total_order_count: body.summary?.total_order_count ?? 0,
         approved_order_count: body.summary?.approved_order_count ?? 0,
+        rejected_order_count: body.summary?.rejected_order_count ?? 0,
         approved_amount_inr: body.summary?.approved_amount_inr ?? 0,
+        today_order_count: body.summary?.today_order_count ?? 0,
+        today_approved_order_count: body.summary?.today_approved_order_count ?? 0,
+        today_rejected_order_count: body.summary?.today_rejected_order_count ?? 0,
+        today_approved_amount_inr: body.summary?.today_approved_amount_inr ?? 0,
         daily_earnings: body.summary?.daily_earnings ?? [],
       })
       if (productResponse) {
@@ -792,6 +811,7 @@ function StoreAdminPage() {
   }
 
   const openProof = async (id: string) => {
+    setSelectedOrderId(id)
     const order = orders.find((item) => item.id === id)
     try {
       const response = await fetch(`/api/admin/orders/${encodeURIComponent(id)}/proof`, {
@@ -900,7 +920,7 @@ function StoreAdminPage() {
     setToken('')
     setPassword('')
     setOrders([])
-    setSummary({ approved_order_count: 0, approved_amount_inr: 0, daily_earnings: [] })
+    setSummary({ total_order_count: 0, approved_order_count: 0, rejected_order_count: 0, approved_amount_inr: 0, today_order_count: 0, today_approved_order_count: 0, today_rejected_order_count: 0, today_approved_amount_inr: 0, daily_earnings: [] })
     setProducts([])
   }
 
@@ -923,18 +943,35 @@ function StoreAdminPage() {
       ? (left.status === 'pending' ? -1 : right.status === 'pending' ? 1 : 0)
       : new Date(right.created_at).getTime() - new Date(left.created_at).getTime())
 
+  const navigation: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'orders', label: 'Orders', icon: ShoppingBag },
+    { id: 'data', label: 'Store Data', icon: FolderKanban },
+    { id: 'special-sensi', label: 'Special Sensi', icon: Settings2 },
+    { id: 'apk', label: 'APK Product', icon: Package },
+    { id: 'offers', label: 'Special Offers', icon: Zap },
+    { id: 'website', label: 'Website Controls', icon: Gauge },
+    { id: 'earnings', label: 'Earnings', icon: Wallet },
+  ]
+  const currentPage = navigation.find((item) => item.id === activeSection)?.label ?? 'Dashboard'
+  const selectedOrder = orders.find((order) => order.id === selectedOrderId)
+  const latestOrders = [...orders].sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()).slice(0, 7)
+  const navigate = (section: AdminSection) => { setActiveSection(section); setMobileNavOpen(false) }
+  const dashboardStats: { label: string; value: string | number; hint: string; icon: typeof LayoutDashboard; tone: string }[] = [
+    { label: 'Total Orders', value: summary.total_order_count, hint: 'All orders received', icon: ShoppingBag, tone: 'blue' },
+    { label: 'Approved Orders', value: summary.approved_order_count, hint: 'Payments approved', icon: BadgeCheck, tone: 'green' },
+    { label: 'Rejected Orders', value: summary.rejected_order_count, hint: 'Payments rejected', icon: CircleHelp, tone: 'amber' },
+    { label: 'Total Earnings', value: `₹${Number(summary.approved_amount_inr).toLocaleString('en-IN')}`, hint: 'From approved orders', icon: Wallet, tone: 'green' },
+  ]
+
   return (
-    <main className="admin-shell min-h-screen bg-[#f4f6f5] px-4 py-8 text-zinc-950 sm:px-6 sm:py-10">
-      <div className="mx-auto max-w-7xl">
-        <p className="font-mono-code text-xs font-semibold tracking-widest text-rose-300 uppercase">Private store tools</p>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-display text-3xl font-bold">Store dashboard</h1>
-          {token ? <button type="button" onClick={signOut} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-300">Sign out</button> : null}
-        </div>
+    <main className="admin-shell min-h-screen bg-[#F7F9FC] text-slate-900">
+      <div className={`${token ? '' : 'mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10'}`}>
+        <div className="mb-8 flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-200"><Store className="h-5 w-5" /></div><div><p className="text-lg font-bold tracking-tight">SensiStore</p><p className="text-[10px] font-bold tracking-[.18em] text-slate-500">ADMIN PANEL</p></div></div>
 
         {setup && !token ? (
           <section aria-label="Backend setup status" className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-300">Backend setup</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Backend setup</p>
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
               {([
                 ['Neon database', setup.databaseReachable ? 'Connected' : setup.databaseConfigured ? 'Cannot connect' : 'DATABASE_URL missing'],
@@ -944,9 +981,9 @@ function StoreAdminPage() {
                 ['Neon Realtime', setup.realtimeConfigured ? 'Configured' : 'Not configured'],
                 ['Brazilian PDF', setup.pdfAvailable ? 'Private bucket ready' : 'Missing in private bucket'],
               ] as const).map(([label, status]) => (
-                <div key={label} className="rounded-lg border border-white/8 bg-black/30 px-3 py-2">
+                <div key={label} className="rounded-xl border border-slate-200 bg-white px-3 py-3 shadow-sm">
                   <p className="text-zinc-500">{label}</p>
-              <p className={status === 'Connected' || status === 'Configured' || status === 'Private bucket ready' ? 'mt-1 font-semibold text-emerald-300' : 'mt-1 font-semibold text-amber-200'}>{status}</p>
+              <p className={status === 'Connected' || status === 'Configured' || status === 'Private bucket ready' ? 'mt-1 font-semibold text-emerald-700' : 'mt-1 font-semibold text-amber-700'}>{status}</p>
                 </div>
               ))}
             </div>
@@ -954,37 +991,42 @@ function StoreAdminPage() {
         ) : null}
 
         {!token ? (
-          <form className="surface-card mt-7 max-w-lg rounded-2xl p-5" onSubmit={(event) => void login(event)}>
-            <label htmlFor="admin-password" className="text-sm font-semibold text-zinc-200">Admin password</label>
+          <form className="admin-login-card mt-7 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-200/70" onSubmit={(event) => void login(event)}>
+            <div className="mb-5 grid h-12 w-12 place-items-center rounded-xl bg-blue-50 text-blue-700"><ShieldCheck className="h-6 w-6" /></div><h1 className="text-2xl font-bold tracking-tight text-slate-900">Welcome back, Admin</h1><p className="mt-1 text-sm text-slate-500">Sign in to manage your SensiStore operations.</p>
+            <label htmlFor="admin-password" className="mt-6 block text-sm font-semibold text-slate-700">Admin password</label>
             <div className="mt-2 flex gap-2">
-              <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm" />
-              <button type="submit" disabled={!password || loading} className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm" />
+              <button type="submit" disabled={!password || loading} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50">
                 {loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LockKeyhole className="h-4 w-4" aria-hidden="true" />} Login
               </button>
             </div>
           </form>
         ) : (
-          <section className="admin-dashboard-enter mt-7 grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
-            <nav aria-label="Admin sections" className="grid grid-cols-2 content-start gap-2 md:sticky md:top-5 md:grid-cols-1">
-              {([
-                ['orders', 'Orders'],
-                ['data', 'Store data'],
-                ['special-sensi', 'Special Sensi'],
-                ['apk', 'APK product'],
-                ['offers', 'Special offers'],
-                ['website', 'Website controls'],
-                ['earnings', 'Earnings'],
-              ] as const).map(([section, label]) => (
-                <button key={section} type="button" aria-current={activeSection === section ? 'page' : undefined} onClick={() => setActiveSection(section)} className={`flex items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition-colors ${activeSection === section ? 'border-rose-500/45 bg-rose-500/10 text-white' : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'}`}>
-                  {section === 'orders' ? <LayoutDashboard className="h-4 w-4" /> : section === 'data' ? <Package className="h-4 w-4" /> : section === 'special-sensi' ? <SlidersHorizontal className="h-4 w-4" /> : section === 'website' ? <Store className="h-4 w-4" /> : section === 'earnings' ? <Wallet className="h-4 w-4" /> : <FileUp className="h-4 w-4" />}
-                  {label}
-                </button>
-              ))}
-            </nav>
-            <div className="min-w-0">
-            {activeSection === 'data' ? <div className="surface-card mb-6 rounded-2xl p-5">
-              <h2 className="font-display text-xl font-bold">Products, prices & PDFs</h2>
-              <p className="mt-1 mb-4 text-xs text-zinc-400">Upload a PDF and mark a Coming Soon item available. Set any whole-rupee price, including ₹0.</p>
+          <div className="admin-app-layout min-h-screen">
+            <aside className={`admin-sidebar ${sidebarCollapsed ? 'is-collapsed' : 'is-expanded'} ${mobileNavOpen ? 'is-open' : ''}`}>
+              <div className="admin-brand"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-600 text-white"><Store className="h-5 w-5" /></div><div className="admin-brand-copy"><p className="font-bold tracking-tight text-slate-900">SensiStore</p><p className="text-[9px] font-bold tracking-[.18em] text-slate-500">ADMIN PANEL</p></div><button type="button" aria-label="Close navigation" className="admin-mobile-close" onClick={() => setMobileNavOpen(false)}><X className="h-5 w-5" /></button></div>
+              <p className="admin-nav-caption">WORKSPACE</p>
+              <nav aria-label="Admin sections" className="admin-nav">{navigation.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={activeSection === id ? 'page' : undefined} title={sidebarCollapsed ? label : undefined} onClick={() => navigate(id)} className={`admin-nav-item ${activeSection === id ? 'is-active' : ''}`}><Icon className="h-[18px] w-[18px] shrink-0" /><span className="admin-nav-label">{label}</span></button>)}</nav>
+              <div className="admin-sidebar-bottom"><div className="admin-secure-chip"><ShieldCheck className="h-4 w-4" /><span className="admin-nav-label">Secure admin session</span></div><button type="button" onClick={signOut} className="admin-signout"><ExternalLink className="h-4 w-4" /><span className="admin-nav-label">Sign out</span></button></div>
+            </aside>
+            {mobileNavOpen ? <button aria-label="Close navigation overlay" className="admin-drawer-backdrop" onClick={() => setMobileNavOpen(false)} /> : null}
+            <div className={`admin-main ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}>
+              <header className="admin-topbar"><div className="flex min-w-0 items-center gap-3"><button type="button" className="admin-menu-button" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu className="h-5 w-5" /></button><button type="button" className="admin-collapse-button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSidebarCollapsed((value) => !value)}>{sidebarCollapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}</button><div className="min-w-0"><p className="truncate text-xs text-slate-500">SensiStore <span className="px-1.5 text-slate-300">/</span> <span className="font-semibold text-slate-700">{currentPage}</span></p><p className="mt-0.5 truncate text-sm font-semibold text-slate-900">Store administration</p></div></div><div className="admin-topbar-right"><span className="admin-session-tag"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Admin session active</span><button type="button" onClick={signOut} className="admin-topbar-signout">Sign out</button></div></header>
+              <div className="admin-content admin-dashboard-enter">
+                {activeSection === 'dashboard' ? <>
+                  <div className="admin-page-heading"><div><p className="admin-eyebrow">STORE OVERVIEW</p><h1>Welcome back, Admin</h1><p>Manage your SensiStore operations from one place.</p></div><button type="button" onClick={() => void refresh(token, true, true)} disabled={loading} className="admin-secondary-button"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh data</button></div>
+                  <div className="admin-stat-grid">
+                    {dashboardStats.map(({ label, value, hint, icon: Icon, tone }) => <article key={label} className={`admin-stat-card tone-${tone}`}><div className="admin-stat-top"><span>{label}</span><span className="admin-stat-icon"><Icon className="h-[19px] w-[19px]" /></span></div><p className="admin-stat-value">{typeof value === 'string' ? value : Number(value).toLocaleString('en-IN')}</p><p className="admin-stat-hint">{hint}</p></article>)}
+                  </div>
+                  <section className="admin-panel-card mt-6"><div className="admin-panel-heading"><div><h2>Recent orders</h2><p>Latest orders recorded by the store</p></div><button type="button" onClick={() => navigate('orders')} className="admin-link-button">View all orders <span aria-hidden="true">→</span></button></div>
+                    <div className="admin-table-scroll"><table className="admin-table"><thead><tr><th>Order ID</th><th>Product</th><th>Amount</th><th>Payment proof</th><th>Status</th><th>Action</th></tr></thead><tbody>{latestOrders.map((order) => <tr key={order.id}><td><span className="font-mono text-xs text-slate-500">{order.id.slice(0, 14)}</span></td><td><span className="font-semibold text-slate-800">{order.product_title || order.product}</span></td><td className="font-semibold">₹{Number(order.amount_inr).toLocaleString('en-IN')}</td><td>{order.has_payment_proof ? <span className="admin-proof-ready">Uploaded</span> : <span className="admin-proof-missing">Not uploaded</span>}</td><td><OrderStatus status={order.status} /></td><td><button type="button" onClick={() => { navigate('orders'); setOrderSearch(order.id) }} className="admin-row-action">View order</button></td></tr>)}{!latestOrders.length ? <tr><td colSpan={6} className="admin-table-empty">{loading ? 'Loading orders…' : 'No orders have been recorded yet.'}</td></tr> : null}</tbody></table></div>
+                  </section>
+                  <div className="admin-lower-grid"><section className="admin-panel-card"><div className="admin-panel-heading"><div><h2>Today’s summary</h2><p>Activity and approved earnings today · IST</p></div><Clock3 className="h-5 w-5 text-slate-400" /></div><div className="admin-today-grid">{[['Orders today', summary.today_order_count], ['Approved', summary.today_approved_order_count], ['Rejected', summary.today_rejected_order_count], ['Earnings today', `₹${Number(summary.today_approved_amount_inr).toLocaleString('en-IN')}`]].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{typeof value === 'string' ? value : Number(value).toLocaleString('en-IN')}</strong></div>)}</div></section>
+                    <section className="admin-panel-card"><div className="admin-panel-heading"><div><h2>Quick actions</h2><p>Jump to a common task</p></div><Zap className="h-5 w-5 text-blue-500" /></div><div className="admin-quick-actions">{([{ id: 'orders', label: 'Manage orders', icon: CreditCard }, { id: 'data', label: 'Manage products', icon: FolderKanban }, { id: 'offers', label: 'Special offers', icon: Zap }, { id: 'website', label: 'Website controls', icon: Gauge }] as const).map(({ id, label, icon: Icon }) => <button type="button" key={id} onClick={() => navigate(id)}><span><Icon className="h-4 w-4" /></span>{label}<ChevronDown className="ml-auto h-4 w-4 -rotate-90 text-slate-400" /></button>)}</div></section></div>
+                </> : null}
+            {activeSection === 'data' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">CATALOG MANAGEMENT</p><h1>Store Data</h1><p>Manage product prices, PDF files and product availability.</p></div></div><div className="admin-panel-card mb-6 p-5">
+              <h2 className="text-xl font-bold">Products, prices & PDFs</h2>
+              <p className="mt-1 mb-4 text-sm text-slate-500">Upload a PDF and mark a Coming Soon item available. Set any whole-rupee price, including ₹0.</p>
               <div className="space-y-3">
                 {products.filter((product) => product.kind !== 'apk').map((product) => (
                   <ProductEditor
@@ -996,11 +1038,11 @@ function StoreAdminPage() {
                 ))}
                 {!products.length ? <p className="text-sm text-zinc-400">Product settings are unavailable.</p> : null}
               </div>
-            </div> : null}
-            {activeSection === 'special-sensi' ? <SpecialSensiEditor token={token} /> : null}
-            {activeSection === 'apk' ? <ApkProductsAdmin products={products.filter((product) => product.kind === 'apk')} token={token} onSaved={(updated) => setProducts((current) => current.some((item) => item.id === updated.id) ? current.map((item) => item.id === updated.id ? updated : item) : [...current, updated])} /> : null}
-            {activeSection === 'offers' ? <SpecialOffersAdmin token={token} /> : null}
-            {activeSection === 'earnings' ? <div className="admin-earnings mb-6 space-y-4">
+            </div></> : null}
+            {activeSection === 'special-sensi' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">DEVICE TUNED PACKS</p><h1>Special Sensi</h1><p>Manage special sensitivity products and their configurations.</p></div></div><SpecialSensiEditor token={token} /></> : null}
+            {activeSection === 'apk' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">ANDROID DOWNLOADS</p><h1>APK Product</h1><p>Manage downloadable APK products, files and visibility.</p></div></div><ApkProductsAdmin products={products.filter((product) => product.kind === 'apk')} token={token} onSaved={(updated) => setProducts((current) => current.some((item) => item.id === updated.id) ? current.map((item) => item.id === updated.id ? updated : item) : [...current, updated])} /></> : null}
+            {activeSection === 'offers' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">PROMOTIONS</p><h1>Special Offers</h1><p>Manage promotional products and special offers.</p></div></div><SpecialOffersAdmin token={token} /></> : null}
+            {activeSection === 'earnings' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">REVENUE REPORTING</p><h1>Earnings</h1><p>Track your store’s approved orders and revenue.</p></div></div><div className="admin-earnings mb-6 space-y-4">
               <div role="tablist" aria-label="Earnings view" className="surface-card grid grid-cols-2 gap-2 rounded-xl p-2">
                 {([['per-day', 'Per day earning'], ['total', 'Total earning']] as const).map(([view, label]) => <button
                   key={view}
@@ -1048,11 +1090,12 @@ function StoreAdminPage() {
                   </div>
                 </>}
               <p className="text-xs text-zinc-500">Only approved (paid) orders count. Clearing orders from the list does not remove them from these totals.</p>
-            </div> : null}
-            {activeSection === 'website' ? (
-              <div className="surface-card mb-6 max-w-2xl rounded-2xl p-5">
-                <h2 className="font-display text-xl font-bold">Store availability</h2>
-                <p className="mt-1 text-sm text-zinc-400">Open orders now, close them now, or return to your daily schedule. Scheduled time uses India Standard Time (IST).</p>
+            </div></> : null}
+            {activeSection === 'website' ? <>
+              <div className="admin-page-heading"><div><p className="admin-eyebrow">STORE AVAILABILITY</p><h1>Website Controls</h1><p>Manage your store availability and operating schedule.</p></div></div>
+              <div className="admin-panel-card mb-6 max-w-3xl p-5 sm:p-6">
+                <h2 className="text-xl font-bold">Store availability</h2>
+                <p className="mt-1 text-sm text-slate-500">Open orders now, close them now, or return to your daily schedule. Scheduled time uses India Standard Time (IST).</p>
                 <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-black/25 p-2">
                   {([['open', 'Open now'], ['closed', 'Close now'], ['scheduled', 'Use schedule']] as const).map(([mode, label]) => (
                     <button key={mode} type="button" aria-pressed={storeHours.manualMode === mode} onClick={() => void setManualStoreMode(mode)} disabled={savingHours} className={`min-h-10 rounded-lg px-2 text-xs font-bold transition-colors ${storeHours.manualMode === mode ? mode === 'closed' ? 'bg-rose-700 text-white' : 'bg-emerald-700 text-white' : 'bg-white/5 text-zinc-300 hover:bg-white/10'} disabled:opacity-50`}>{label}</button>
@@ -1082,106 +1125,30 @@ function StoreAdminPage() {
                   {hoursMessage ? <p role="status" className={`mt-3 text-sm ${hoursMessage.includes('saved') ? 'text-emerald-300' : 'text-rose-300'}`}>{hoursMessage}</p> : null}
                 </form>
               </div>
-            ) : null}
-            {activeSection === 'orders' ? <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-zinc-400">Open each screenshot, match the exact amount and UPI credit, then approve or reject it yourself.</p>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <label className="w-full text-xs text-zinc-400 sm:max-w-sm">Find an order
-                <input type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Order ID, payer name or product" className="mt-1 w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2.5 text-sm text-white placeholder:text-zinc-500" />
-              </label>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter orders by status">
-                {(['pending', 'needs-proof', 'all', 'paid', 'rejected'] as const).map((filter) => (
-                  <button key={filter} type="button" aria-pressed={orderFilter === filter} onClick={() => setOrderFilter(filter)} className={`rounded-lg border px-3 py-2 text-xs font-semibold capitalize ${orderFilter === filter ? 'border-rose-500/45 bg-rose-500/10 text-white' : 'border-white/10 text-zinc-400'}`}>
-                    {filter === 'pending' ? `For your approval (${orders.filter((order) => order.status === 'pending' && order.payment_proof_status === 'manual_review' && Boolean(order.admin_archived_at) === showCleared).length})`
-                      : filter === 'needs-proof' ? `Needs screenshot (${orders.filter((order) => order.status === 'pending' && !order.has_payment_proof && Boolean(order.admin_archived_at) === showCleared).length})`
-                        : filter}
-                  </button>
-                ))}
-              </div>
-              <label className="mr-auto inline-flex items-center gap-2 text-xs text-zinc-300">
-                <input type="checkbox" checked={showCleared} onChange={(event) => setShowCleared(event.target.checked)} />
-                Show cleared orders
-              </label>
-              {showCleared ? null : (
-                <>
-                  <button type="button" onClick={() => void setArchived('paid', 'clear')} disabled={Boolean(updating) || loading} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
-                    <Archive className="h-3.5 w-3.5" aria-hidden="true" /> Clear paid
-                  </button>
-                  <button type="button" onClick={() => void setArchived('rejected', 'clear')} disabled={Boolean(updating) || loading} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
-                    <Archive className="h-3.5 w-3.5" aria-hidden="true" /> Clear rejected
-                  </button>
-                </>
-              )}
-              <button type="button" onClick={() => void refresh(token)} disabled={loading} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> Refresh
-              </button>
-            </div>
-            <p className="mt-2 text-xs text-zinc-500">Cleared orders stay in the records and still count in approved totals. Use “Show cleared orders” to restore an order.</p>
-            <div className="mt-4 space-y-3">
-              {visibleOrders.map((order) => (
-                <article key={order.id} className="surface-card rounded-xl p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <p className="font-mono-code text-xs text-zinc-400">{order.id}</p>
-                      <h2 className="mt-1 font-semibold">{order.product_title ?? (order.product === 'generator' ? 'Device Sensi Generator' : 'Sensi PDF')} · ₹{order.amount_inr}</h2>
-                      <p className="mt-1 text-sm font-medium text-rose-200">UPI payer name: {order.customer_name || 'Name not provided'}</p>
-                      {order.device_profile ? <p className="mt-1 text-xs text-zinc-400">{order.device_profile.deviceModel} · {order.device_profile.platform} · {order.device_profile.ram}</p> : null}
-                      <p className="mt-1 text-xs text-zinc-500">{new Date(order.created_at).toLocaleString()}</p>
-                      {order.has_payment_proof ? (
-                        <div className="mt-2 rounded-lg border border-white/10 bg-black/25 p-3">
-                          <p className="text-xs font-semibold text-zinc-200">Payment screenshot · manual review only</p>
-                          {order.payment_reference ? <p className="mt-1 text-xs text-rose-200">UPI reference: <span className="font-mono font-semibold">{order.payment_reference}</span></p> : null}
-                          {order.payment_proof_reason ? <p className="mt-1 max-w-2xl text-xs text-zinc-400">{order.payment_proof_reason}</p> : null}
-                          {order.payment_proof_uploaded_at ? <p className="mt-1 text-[11px] text-zinc-500">Uploaded {new Date(order.payment_proof_uploaded_at).toLocaleString()}</p> : null}
-                          {order.status === 'pending' && order.payment_proof_status === 'manual_review' && order.payment_proof_uploaded_at ? (
-                            <p className="mt-1 text-xs font-semibold text-amber-200">Auto-reject in {formatShortTimer(new Date(order.payment_proof_uploaded_at).getTime() + 15 * 60_000 - Date.now())}</p>
-                          ) : null}
-                          <button type="button" onClick={() => void openProof(order.id)} className="mt-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-zinc-200">View payment screenshot</button>
-                        </div>
-                      ) : order.status === 'pending' ? <p className="mt-2 text-xs text-amber-200">Waiting for buyer screenshot · {order.payment_proof_attempts ?? 0}/3 uploads</p> : null}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {order.admin_archived_at ? <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-300">cleared</span> : null}
-                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase ${order.status === 'pending' ? 'bg-amber-500/15 text-amber-200' : order.status === 'paid' ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{order.status}</span>
-                    </div>
-                  </div>
-                  {order.status === 'pending' ? (
-                    <div className="mt-3 flex gap-2 border-t border-white/10 pt-3">
-                      <button type="button" onClick={() => void review(order.id, 'approve')} disabled={updating === order.id || !order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}`} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" /> Approve payment
-                      </button>
-                      <button type="button" onClick={() => void review(order.id, 'reject')} disabled={updating === order.id} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-zinc-300 disabled:opacity-50">
-                        <X className="h-3.5 w-3.5" aria-hidden="true" /> Reject
-                      </button>
-                      {updating === order.id ? <LoaderCircle className="h-4 w-4 animate-spin self-center text-zinc-400" aria-label="Updating" /> : null}
-                    </div>
-                  ) : null}
-                  {order.status === 'pending' && order.has_payment_proof && viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}` ? <p className="mt-2 text-[11px] text-zinc-500">Open the payment screenshot above to enable approval.</p> : null}
-                  {order.admin_archived_at ? (
-                    <div className="mt-3 border-t border-white/10 pt-3">
-                      <button type="button" onClick={() => void setArchived(order.status as 'paid' | 'rejected', 'restore', order.id)} disabled={Boolean(updating)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
-                        <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" /> Restore to orders
-                      </button>
-                    </div>
-                  ) : null}
-                </article>
-              ))}
-              {!visibleOrders.length && !loading ? <p className="rounded-xl border border-white/10 p-5 text-sm text-zinc-400">{showCleared ? 'No cleared orders.' : 'No active orders.'}</p> : null}
-            </div>
             </> : null}
+            {activeSection === 'orders' ? <>
+              <div className="admin-page-heading"><div><p className="admin-eyebrow">PAYMENTS & FULFILMENT</p><h1>Orders Management</h1><p>Review payment proofs and manage customer orders.</p></div><button type="button" onClick={() => void refresh(token)} disabled={loading} className="admin-secondary-button"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button></div>
+              <section className="admin-panel-card admin-orders-panel"><div className="admin-orders-toolbar"><label className="admin-search"><Search className="h-4 w-4" /><input type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Search order ID, payer or product" /></label><label className="admin-cleared-toggle"><input type="checkbox" checked={showCleared} onChange={(event) => setShowCleared(event.target.checked)} /> Show cleared orders</label><div className="admin-toolbar-actions">{showCleared ? null : <><button type="button" onClick={() => void setArchived('paid', 'clear')} disabled={Boolean(updating) || loading} className="admin-secondary-button"><Archive className="h-4 w-4" /> Clear paid</button><button type="button" onClick={() => void setArchived('rejected', 'clear')} disabled={Boolean(updating) || loading} className="admin-secondary-button"><Archive className="h-4 w-4" /> Clear rejected</button></>}</div></div>
+                <div className="admin-filter-row" role="group" aria-label="Filter orders by status">{(['pending', 'needs-proof', 'all', 'paid', 'rejected'] as const).map((filter) => <button key={filter} type="button" aria-pressed={orderFilter === filter} onClick={() => setOrderFilter(filter)} className={`admin-filter-chip ${orderFilter === filter ? 'is-selected' : ''}`}>{filter === 'pending' ? `For your approval · ${orders.filter((order) => order.status === 'pending' && order.payment_proof_status === 'manual_review' && Boolean(order.admin_archived_at) === showCleared).length}` : filter === 'needs-proof' ? `Needs screenshot · ${orders.filter((order) => order.status === 'pending' && !order.has_payment_proof && Boolean(order.admin_archived_at) === showCleared).length}` : filter === 'paid' ? 'Paid' : filter === 'all' ? 'All orders' : 'Rejected'}</button>)}</div>
+                <p className="admin-orders-note">Cleared orders remain in history and earnings. Screenshot review is required before payment approval.</p>
+                <div className="admin-table-scroll"><table className="admin-table admin-orders-table"><thead><tr><th>Order ID</th><th>Customer / payer</th><th>Product</th><th>Amount</th><th>Payment screenshot</th><th>Payment status</th><th>Created date</th><th>Actions</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id}><td><span className="font-mono text-xs text-slate-500" title={order.id}>{order.id.slice(0, 13)}</span>{order.admin_archived_at ? <span className="admin-cleared-tag">Cleared</span> : null}</td><td><span className="font-semibold text-slate-800">{order.customer_name || 'Name not provided'}</span></td><td><span className="admin-product-cell">{order.product_title || (order.product === 'generator' ? 'Device Sensi Generator' : order.product)}</span>{order.device_profile ? <small>{order.device_profile.deviceModel} · {order.device_profile.ram}</small> : null}</td><td className="whitespace-nowrap font-bold">₹{Number(order.amount_inr).toLocaleString('en-IN')}</td><td>{order.has_payment_proof ? <button type="button" onClick={() => void openProof(order.id)} className="admin-proof-button"><CreditCard className="h-3.5 w-3.5" /> View screenshot</button> : <span className="admin-proof-missing">Not uploaded</span>}{order.payment_proof_uploaded_at && order.status === 'pending' ? <small className="admin-timer">Auto-reject in {formatShortTimer(new Date(order.payment_proof_uploaded_at).getTime() + 15 * 60_000 - Date.now())}</small> : null}</td><td><OrderStatus status={order.status} /></td><td><span className="whitespace-nowrap text-xs text-slate-500">{new Date(order.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span></td><td><div className="admin-order-actions"><button type="button" onClick={() => setSelectedOrderId(order.id)} className="admin-row-action">Details</button>{order.status === 'pending' ? <><button type="button" onClick={() => void review(order.id, 'approve')} disabled={updating === order.id || !order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}`} className="admin-approve-button"><Check className="h-3.5 w-3.5" /> Approve</button><button type="button" onClick={() => void review(order.id, 'reject')} disabled={updating === order.id} className="admin-reject-button"><X className="h-3.5 w-3.5" /> Reject</button></> : null}{order.admin_archived_at ? <button type="button" onClick={() => void setArchived(order.status as 'paid' | 'rejected', 'restore', order.id)} className="admin-row-action"><ArchiveRestore className="h-3.5 w-3.5" /> Restore</button> : null}</div></td></tr>)}{!visibleOrders.length ? <tr><td colSpan={8} className="admin-table-empty">{loading ? 'Loading orders…' : showCleared ? 'No cleared orders.' : 'No orders match these filters.'}</td></tr> : null}</tbody></table></div>
+              </section>
+            </> : null}
+              </div>
             </div>
-          </section>
+          </div>
         )}
 
-        {error ? <p role="alert" className="mt-4 text-sm text-rose-300">{error}</p> : null}
+        {error ? <p role="alert" className={`admin-global-error ${token ? 'admin-error-authed' : ''}`}>{error}</p> : null}
       </div>
-      {proofImage ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4" role="dialog" aria-modal="true" aria-label="Payment screenshot" onClick={() => { URL.revokeObjectURL(proofImage); setProofImage('') }}>
-          <div className="max-h-[90vh] max-w-4xl rounded-xl border border-white/15 bg-[#111] p-3" onClick={(event) => event.stopPropagation()}>
-            <div className="mb-2 flex justify-end"><button type="button" className="rounded-lg border border-white/20 px-3 py-2 text-xs" onClick={() => { URL.revokeObjectURL(proofImage); setProofImage('') }}>Close</button></div>
-            <img src={proofImage} alt="Private buyer payment screenshot" className="max-h-[78vh] max-w-full object-contain" />
+      {selectedOrder ? (
+        <div className="admin-modal-backdrop" role="dialog" aria-modal="true" aria-label="Order details" onClick={() => { if (proofImage) URL.revokeObjectURL(proofImage); setProofImage(''); setSelectedOrderId('') }}>
+          <div className="admin-order-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="admin-modal-heading"><div><p className="admin-eyebrow">ORDER REVIEW</p><h2>Order details</h2><p className="font-mono text-xs text-slate-500">{selectedOrder.id}</p></div><button type="button" className="admin-modal-close" aria-label="Close order details" onClick={() => { if (proofImage) URL.revokeObjectURL(proofImage); setProofImage(''); setSelectedOrderId('') }}><X className="h-5 w-5" /></button></div>
+            <div className="admin-detail-grid"><div><span>Customer / payer</span><strong>{selectedOrder.customer_name || 'Name not provided'}</strong></div><div><span>Product</span><strong>{selectedOrder.product_title || selectedOrder.product}</strong></div><div><span>Exact amount</span><strong className="text-blue-700">₹{Number(selectedOrder.amount_inr).toLocaleString('en-IN')}</strong></div><div><span>Payment status</span><OrderStatus status={selectedOrder.status} /></div><div><span>Order created</span><strong>{new Date(selectedOrder.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</strong></div>{selectedOrder.payment_proof_uploaded_at ? <div><span>Screenshot uploaded</span><strong>{new Date(selectedOrder.payment_proof_uploaded_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</strong></div> : null}{selectedOrder.payment_reference ? <div><span>UPI reference</span><strong className="font-mono">{selectedOrder.payment_reference}</strong></div> : null}{selectedOrder.device_profile ? <div><span>Device details</span><strong>{selectedOrder.device_profile.deviceModel} · {selectedOrder.device_profile.platform} · {selectedOrder.device_profile.ram}</strong></div> : null}</div>
+            {selectedOrder.has_payment_proof ? <div className="admin-modal-proof">{proofImage ? <img src={proofImage} alt="Buyer uploaded payment screenshot" /> : <div className="admin-proof-placeholder"><CreditCard className="h-8 w-8" /><span>Payment screenshot is available for manual review.</span><button type="button" className="admin-primary-button" onClick={() => void openProof(selectedOrder.id)}>Load payment screenshot</button></div>}</div> : <div className="admin-modal-warning">Buyer has not uploaded a payment screenshot yet.</div>}
+            {selectedOrder.payment_proof_reason ? <p className="mt-3 text-sm text-slate-500">Screenshot check: {selectedOrder.payment_proof_reason}</p> : null}
+            {selectedOrder.status === 'pending' && selectedOrder.has_payment_proof ? <div className="admin-modal-actions"><button type="button" onClick={() => void review(selectedOrder.id, 'reject')} disabled={updating === selectedOrder.id} className="admin-reject-button"><X className="h-4 w-4" /> Reject payment</button><button type="button" onClick={() => void review(selectedOrder.id, 'approve')} disabled={updating === selectedOrder.id || viewedProof !== `${selectedOrder.id}:${selectedOrder.payment_proof_uploaded_at ?? ''}`} className="admin-approve-button"><Check className="h-4 w-4" /> {updating === selectedOrder.id ? 'Saving…' : 'Approve payment'}</button></div> : null}
           </div>
         </div>
       ) : null}
