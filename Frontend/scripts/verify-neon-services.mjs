@@ -38,6 +38,8 @@ const realtimeUrl = process.env.NEON_REALTIME_URL
 const databaseName = new URL(process.env.DATABASE_URL).pathname.replace(/^\//, '') || 'neondb'
 let order
 let productImageKey
+const temporaryProductIds = []
+const temporaryProductFiles = []
 let client
 let subscription
 
@@ -61,6 +63,41 @@ try {
   }
   console.log('PASS Admin access: password login issued a signed session without returning the signing secret.')
 
+  const { createApkProduct, getAdminProducts, getAdminSpecialSensi, getPublicSpecialSensi, saveSpecialSensi } = await import('../src/server/orders.ts')
+  const { createSpecialSensiUpload, deleteProductImage, deleteProductPdf, finishSpecialSensiUpload, getProductImageStream, uploadSpecialSensiChunk } = await import('../src/server/storage.ts')
+  const apkDraft = await createApkProduct()
+  temporaryProductIds.push(apkDraft.id)
+  const specialId = `special-${randomBytes(8).toString('hex')}`
+  await saveSpecialSensi({ id: specialId, title: 'Verification Special Sensi', description: 'Temporary multi-product setup check.', priceInr: 0, isAvailable: false })
+  temporaryProductIds.push(specialId)
+  const samplePdf = Buffer.from('%PDF-1.4\n% SensiStore verification\n%%EOF\n')
+  const sampleSpecialImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jgjcAAAAASUVORK5CYII=', 'base64')
+  const pdfTicket = await createSpecialSensiUpload({ asset: 'pdf', contentType: 'application/pdf', size: samplePdf.byteLength })
+  await uploadSpecialSensiChunk(pdfTicket.sessionId, 1, samplePdf)
+  const specialPdfKey = await finishSpecialSensiUpload({ sessionId: pdfTicket.sessionId, asset: 'pdf', contentType: 'application/pdf', size: samplePdf.byteLength, productId: specialId })
+  temporaryProductFiles.push({ productId: specialId, key: specialPdfKey, kind: 'pdf' })
+  const imageTicket = await createSpecialSensiUpload({ asset: 'image', contentType: 'image/png', size: sampleSpecialImage.byteLength })
+  await uploadSpecialSensiChunk(imageTicket.sessionId, 1, sampleSpecialImage)
+  const specialImageKey = await finishSpecialSensiUpload({ sessionId: imageTicket.sessionId, asset: 'image', contentType: 'image/png', size: sampleSpecialImage.byteLength, productId: specialId })
+  temporaryProductFiles.push({ productId: specialId, key: specialImageKey, kind: 'image' })
+  await saveSpecialSensi({ id: specialId, title: 'Verification Special Sensi', description: 'Temporary multi-product setup check.', priceInr: 0, isAvailable: true, pdfKey: specialPdfKey, imageKey: specialImageKey })
+  const [adminProducts, publicProducts, adminSpecialSensi, visibleSpecialSensi] = await Promise.all([
+    getAdminProducts(), getPublicProducts(), getAdminSpecialSensi(), getPublicSpecialSensi(),
+  ])
+  if (!adminProducts.some((item) => item.id === apkDraft.id && item.kind === 'apk')
+    || !publicProducts.some((item) => item.id === apkDraft.id && item.kind === 'apk')
+    || !adminSpecialSensi.some((item) => item.id === specialId)
+    || publicProducts.some((item) => item.id === specialId)
+    || !visibleSpecialSensi.some((item) => item.id === specialId)) {
+    throw new Error('The new APK or Special Sensi product did not remain isolated in its correct admin/store section')
+  }
+  const publicImage = await getProductImageStream(specialId, specialImageKey)
+  const publicImageBytes = Buffer.from(await new Response(publicImage.stream).arrayBuffer())
+  if (publicImage.contentType !== 'image/png' || publicImageBytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new Error('A new Special Sensi card image did not round-trip through its public image route')
+  }
+  console.log('PASS Multi-product catalog: APK creation and a second Special Sensi PDF/image reached the correct admin and customer listings.')
+
   const { getProductPdfStream, isBrazilianPdfAvailable } = await import('../src/server/storage.ts')
   const pdfAvailable = await isBrazilianPdfAvailable()
   if (!pdfAvailable) throw new Error('The private Brazilian PDF is not reachable in Object Storage')
@@ -71,7 +108,7 @@ try {
   }
   console.log(`PASS Object Storage: streamed download returned ${productStream.contentRange} for the same-origin mobile-safe flow.`)
 
-  const { deleteProductImage, getProductImageStream, uploadProductImage } = await import('../src/server/storage.ts')
+  const { uploadProductImage } = await import('../src/server/storage.ts')
   const samplePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jgjcAAAAASUVORK5CYII=', 'base64')
   productImageKey = await uploadProductImage('apk-app', samplePng, 'image/png')
   const image = await getProductImageStream('apk-app', productImageKey)
@@ -112,9 +149,17 @@ try {
   subscription?.unsubscribe()
   client?.close()
   if (order?.id) await sql`DELETE FROM sensi_orders WHERE id = ${order.id}`.catch(() => undefined)
+  for (const productId of temporaryProductIds) {
+    await sql`DELETE FROM sensi_products WHERE id = ${productId}`.catch(() => undefined)
+  }
   if (productImageKey) {
     const { deleteProductImage } = await import('../src/server/storage.ts')
     await deleteProductImage('apk-app', productImageKey).catch(() => undefined)
+  }
+  const { deleteProductImage, deleteProductPdf } = await import('../src/server/storage.ts')
+  for (const file of temporaryProductFiles) {
+    if (file.kind === 'pdf') await deleteProductPdf(file.productId, file.key).catch(() => undefined)
+    else await deleteProductImage(file.productId, file.key).catch(() => undefined)
   }
   httpsAgent.destroy()
 }

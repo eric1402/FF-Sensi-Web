@@ -19,7 +19,7 @@ export const Route = createFileRoute('/api/admin/special-sensi/upload-complete')
       const body = await request.json() as { sessionId?: unknown; asset?: unknown; contentType?: unknown; size?: unknown; productId?: unknown }
       if (typeof body.sessionId !== 'string' || (body.asset !== 'pdf' && body.asset !== 'image' && body.asset !== 'apk')
         || typeof body.contentType !== 'string' || typeof body.size !== 'number'
-        || (body.asset === 'apk' && typeof body.productId !== 'string')) {
+        || ((body.asset === 'apk' || body.asset === 'pdf') && typeof body.productId !== 'string')) {
         return Response.json({ error: 'Upload details are missing; please retry' }, { status: 400 })
       }
       const key = await finishSpecialSensiUpload({ sessionId: body.sessionId, asset: body.asset, contentType: body.contentType, size: body.size, ...(typeof body.productId === 'string' ? { productId: body.productId } : {}) })

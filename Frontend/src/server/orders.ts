@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { neon } from '@neondatabase/serverless'
 import './neonFetch.ts'
 import { getStoreHoursStatus, type StoreHoursConfig } from '../lib/storeHours.ts'
-import { uploadSpecialOfferImage, verifySpecialSensiUpload } from './storage.ts'
+import { uploadSpecialOfferImage, verifyProductFile, verifySpecialSensiUpload } from './storage.ts'
 
 export type ProductId = string
 export type OrderStatus = 'pending' | 'paid' | 'rejected'
@@ -548,7 +548,7 @@ export async function authenticateAdminPassword(password: string, request: Reque
 export async function getPublicProducts() {
   await ensureOrderSchema()
   const products = await database()`SELECT id, title, kind, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name, image_key
-    FROM sensi_products WHERE id <> 'special-sensi' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
+    FROM sensi_products WHERE id <> 'special-sensi' AND id NOT LIKE 'special-%' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
   return products.map((product) => ({
     id: product.id, title: product.title, kind: product.kind, price_inr: Number(product.price_inr),
     is_available: product.is_available, has_pdf: product.has_pdf, file_name: product.file_name,
@@ -559,13 +559,30 @@ export async function getPublicProducts() {
 export async function getAdminProducts() {
   await ensureOrderSchema()
   const products = await database()`SELECT id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, file_name, image_key
-    FROM sensi_products WHERE id <> 'special-sensi' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
+    FROM sensi_products WHERE id <> 'special-sensi' AND id NOT LIKE 'special-%' ORDER BY CASE id WHEN 'brazilian' THEN 0 WHEN 'generator' THEN 1 ELSE 2 END, title`
   return products.map((product) => ({
     id: product.id, title: product.title, kind: product.kind, price_inr: Number(product.price_inr),
     minimum_price_inr: Number(product.minimum_price_inr), is_available: product.is_available, has_pdf: product.has_pdf,
     has_image: Boolean(product.image_key), file_name: product.file_name,
     image_url: product.image_key ? `/api/products/${product.id}/image?v=${encodeURIComponent(String(product.image_key).split('/').pop() ?? '')}` : '',
   }))
+}
+
+export async function createApkProduct() {
+  await ensureOrderSchema()
+  const id = `apk-${randomBytes(8).toString('hex')}`
+  const [product] = await database()`INSERT INTO sensi_products (id, title, kind, price_inr, minimum_price_inr, is_available)
+    VALUES (${id}, 'New APK product', 'apk', 0, 0, false)
+    RETURNING id, title, kind, price_inr, minimum_price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf,
+      (image_key IS NOT NULL) AS has_image, file_name, image_key`
+  if (!product) throw new Error('Could not create APK product')
+  return { ...product, price_inr: Number(product.price_inr), minimum_price_inr: Number(product.minimum_price_inr), image_url: '' }
+}
+
+export async function getStoreProductKind(id: string) {
+  await ensureOrderSchema()
+  const [product] = await database()`SELECT kind FROM sensi_products WHERE id = ${id}`
+  return product?.kind === 'apk' || product?.kind === 'pdf' ? product.kind : null
 }
 
 export async function getPublicProductImageKey(productId: string) {
@@ -577,23 +594,26 @@ export async function getPublicProductImageKey(productId: string) {
 
 export async function getPublicSpecialSensi() {
   await ensureOrderSchema()
-  const [product] = await database()`SELECT id, title, description, price_inr, image_key, pdf_key
-    FROM sensi_products WHERE id = 'special-sensi' AND is_available = true AND pdf_key IS NOT NULL`
-  if (!product) return null
-  return {
-    id: product.id as string,
-    title: product.title as string,
-    description: product.description as string,
+  const products = await database()`SELECT id, title, description, price_inr, image_key
+    FROM sensi_products WHERE (id = 'special-sensi' OR id LIKE 'special-%')
+      AND is_available = true AND pdf_key IS NOT NULL AND image_key IS NOT NULL ORDER BY updated_at DESC`
+  return products.map((product) => ({
+    id: String(product.id),
+    title: String(product.title),
+    description: String(product.description ?? ''),
     price_inr: Number(product.price_inr),
-    image_url: product.image_key ? '/api/special-sensi/image' : '',
-  }
+    image_url: product.id === 'special-sensi'
+      ? `/api/special-sensi/image?v=${encodeURIComponent(String(product.image_key).split('/').pop() ?? '')}`
+      : `/api/products/${encodeURIComponent(String(product.id))}/image?v=${encodeURIComponent(String(product.image_key).split('/').pop() ?? '')}`,
+  }))
 }
 
 export async function getAdminSpecialSensi() {
   await ensureOrderSchema()
-  const [product] = await database()`SELECT id, title, description, price_inr, is_available,
-    (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image FROM sensi_products WHERE id = 'special-sensi'`
-  return product ? { ...product, price_inr: Number(product.price_inr) } : null
+  const products = await database()`SELECT id, title, description, price_inr, is_available,
+    (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image
+    FROM sensi_products WHERE id = 'special-sensi' OR id LIKE 'special-%' ORDER BY updated_at DESC`
+  return products.map((product) => ({ ...product, price_inr: Number(product.price_inr) }))
 }
 
 export async function getSpecialSensiImage() {
@@ -604,6 +624,7 @@ export async function getSpecialSensiImage() {
 }
 
 export async function saveSpecialSensi(input: {
+  id: string
   title: string
   description: string
   priceInr: number
@@ -611,6 +632,8 @@ export async function saveSpecialSensi(input: {
   pdfKey?: string
   imageKey?: string
 }) {
+  const id = input.id.trim()
+  if (id !== 'special-sensi' && !/^special-[a-f0-9]{16}$/.test(id)) throw new Error('Invalid Special Sensi product ID')
   const title = input.title.trim()
   const description = input.description.trim()
   if (title.length < 2 || title.length > 100) throw new Error('Title must be 2–100 characters')
@@ -618,19 +641,21 @@ export async function saveSpecialSensi(input: {
   if (!Number.isSafeInteger(input.priceInr) || input.priceInr < 0 || input.priceInr > 2147483647) throw new Error('Price must be a whole number from ₹0 to ₹2,147,483,647')
   await ensureOrderSchema()
   const sql = database()
-  const [current] = await sql`SELECT pdf_key, image_key FROM sensi_products WHERE id = 'special-sensi'`
-  if (!current) throw new Error('Special Sensi product is not set up')
-  const pdfKey = input.pdfKey ?? current.pdf_key as string | null
-  const imageKey = input.imageKey ?? current.image_key as string | null
-  if (input.pdfKey) await verifySpecialSensiUpload(input.pdfKey, 'pdf', 10 * 1024 * 1024)
-  if (input.imageKey) await verifySpecialSensiUpload(input.imageKey, 'image', 3 * 1024 * 1024)
+  const [current] = await sql`SELECT pdf_key, image_key FROM sensi_products WHERE id = ${id}`
+  const pdfKey = input.pdfKey ?? current?.pdf_key as string | null
+  const imageKey = input.imageKey ?? current?.image_key as string | null
+  if (input.pdfKey) await verifyProductFile(id, input.pdfKey, 'pdf')
+  if (input.imageKey) await verifySpecialSensiUpload(input.imageKey, 'image', 3 * 1024 * 1024, id)
   if (input.isAvailable && !pdfKey) throw new Error('Upload the Sensi PDF before making this card live')
   if (input.isAvailable && !imageKey) throw new Error('Upload a Sensi screenshot before making this card live')
-  const [saved] = await sql`UPDATE sensi_products SET title = ${title}, description = ${description},
-      price_inr = ${input.priceInr}, is_available = ${input.isAvailable}, pdf_key = ${pdfKey}, image_key = ${imageKey},
-      updated_at = now()
-    WHERE id = 'special-sensi'
-    RETURNING id, title, description, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image`
+  const [saved] = current
+    ? await sql`UPDATE sensi_products SET title = ${title}, description = ${description},
+        price_inr = ${input.priceInr}, is_available = ${input.isAvailable}, pdf_key = ${pdfKey}, image_key = ${imageKey},
+        updated_at = now() WHERE id = ${id}
+        RETURNING id, title, description, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image`
+    : await sql`INSERT INTO sensi_products (id, title, description, kind, price_inr, minimum_price_inr, is_available, pdf_key, image_key, file_content_type)
+        VALUES (${id}, ${title}, ${description}, 'pdf', ${input.priceInr}, 0, ${input.isAvailable}, ${pdfKey}, ${imageKey}, 'application/pdf')
+        RETURNING id, title, description, price_inr, is_available, (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image`
   return saved ? { ...saved, price_inr: Number(saved.price_inr) } : null
 }
 

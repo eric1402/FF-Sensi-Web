@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { isAdminRequest, updateStoreProduct } from '../server/orders'
+import { getStoreProductKind, isAdminRequest, updateStoreProduct } from '../server/orders'
 import { uploadProductImage, uploadProductPdf, verifyProductFile } from '../server/storage'
 
 export const Route = createFileRoute('/api/admin/products/$productId')({
@@ -27,7 +27,8 @@ export const Route = createFileRoute('/api/admin/products/$productId')({
           }
           if (typeof form.get('pdfKey') === 'string' && form.get('pdfKey')) {
             pdfKey = String(form.get('pdfKey'))
-            const kind = params.productId === 'apk-app' ? 'apk' : 'pdf'
+            const kind = await getStoreProductKind(params.productId)
+            if (!kind) return Response.json({ error: 'Product not found' }, { status: 404 })
             const verified = await verifyProductFile(params.productId, pdfKey, kind)
             fileContentType = verified.contentType
             fileName = String(form.get('fileName') ?? '')

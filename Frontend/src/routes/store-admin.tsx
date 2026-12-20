@@ -111,8 +111,14 @@ async function readSpecialSensiResponse(response: Response) {
   return body.product
 }
 
+function createSpecialSensiId() {
+  return `special-${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`
+}
+
 function SpecialSensiEditor({ token }: { token: string }) {
-  const [product, setProduct] = useState<AdminSpecialSensi | null>(null)
+  const [products, setProducts] = useState<AdminSpecialSensi[]>([])
+  const [selectedId, setSelectedId] = useState('')
+  const [draftId, setDraftId] = useState('')
   const [title, setTitle] = useState('Special Device Sensi')
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState('30')
@@ -121,25 +127,56 @@ function SpecialSensiEditor({ token }: { token: string }) {
   const [image, setImage] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  const product = products.find((item) => item.id === selectedId) ?? null
 
   useEffect(() => {
     void fetch('/api/admin/special-sensi', { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' })
       .then(async (response) => {
-        const body = await response.json() as { product?: AdminSpecialSensi; error?: string }
-        if (!response.ok || !body.product) throw new Error(body.error || 'Could not load settings')
-        setProduct(body.product)
-        setTitle(body.product.title)
-        setDescription(body.product.description)
-        setPrice(String(body.product.price_inr))
-        setAvailable(body.product.is_available)
+        const body = await response.json() as { products?: AdminSpecialSensi[]; product?: AdminSpecialSensi | null; error?: string }
+        const loadedProducts = body.products ?? (body.product ? [body.product] : [])
+        if (!response.ok) throw new Error(body.error || 'Could not load settings')
+        setProducts(loadedProducts)
+        if (loadedProducts[0]) {
+          setSelectedId(loadedProducts[0].id)
+          setTitle(loadedProducts[0].title)
+          setDescription(loadedProducts[0].description)
+          setPrice(String(loadedProducts[0].price_inr))
+          setAvailable(loadedProducts[0].is_available)
+        }
       }).catch((reason) => setMessage(reason instanceof Error ? reason.message : 'Could not load settings'))
   }, [token])
+
+  const selectProduct = (item: AdminSpecialSensi) => {
+    setSelectedId(item.id)
+    setDraftId('')
+    setTitle(item.title)
+    setDescription(item.description)
+    setPrice(String(item.price_inr))
+    setAvailable(item.is_available)
+    setPdf(null)
+    setImage(null)
+    setMessage('')
+  }
+
+  const addProduct = () => {
+    setDraftId(createSpecialSensiId())
+    setSelectedId('')
+    setTitle('New Special Sensi')
+    setDescription('')
+    setPrice('0')
+    setAvailable(false)
+    setPdf(null)
+    setImage(null)
+    setMessage('Add a PDF and card image before publishing this product.')
+  }
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setSaving(true)
     setMessage('')
     try {
+      const productId = draftId || selectedId
+      if (!productId) throw new Error('Choose or add a Special Sensi product first')
       if (pdf && pdf.size > 10 * 1024 * 1024) throw new Error('PDF must be 10 MB or smaller.')
       if (image && image.size > 3 * 1024 * 1024) throw new Error('Sensi screenshot must be 3 MB or smaller.')
       let pdfKey: string | undefined
@@ -195,7 +232,7 @@ function SpecialSensiEditor({ token }: { token: string }) {
           const finish = await fetch('/api/admin/special-sensi/upload-complete', {
             method: 'POST',
             headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, asset, contentType: file.type || (asset === 'pdf' ? 'application/pdf' : ''), size: file.size }),
+            body: JSON.stringify({ sessionId, asset, contentType: file.type || (asset === 'pdf' ? 'application/pdf' : ''), size: file.size, productId }),
           })
           const finishBody = await finish.json().catch(() => null) as { key?: string; error?: string } | null
           if (!finish.ok || !finishBody?.key) throw new Error(finishBody?.error || 'Could not finish the file upload. Please retry.')
@@ -215,10 +252,12 @@ function SpecialSensiEditor({ token }: { token: string }) {
       const response = await fetch('/api/admin/special-sensi', {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ title, description, priceInr: Number(price), isAvailable: available, ...(pdfKey ? { pdfKey } : {}), ...(imageKey ? { imageKey } : {}) }),
+        body: JSON.stringify({ id: productId, title, description, priceInr: Number(price), isAvailable: available, ...(pdfKey ? { pdfKey } : {}), ...(imageKey ? { imageKey } : {}) }),
       })
       const saved = await readSpecialSensiResponse(response)
-      setProduct(saved)
+      setProducts((current) => current.some((item) => item.id === saved.id) ? current.map((item) => item.id === saved.id ? saved : item) : [saved, ...current])
+      setSelectedId(saved.id)
+      setDraftId('')
       setTitle(saved.title)
       setDescription(saved.description)
       setPrice(String(saved.price_inr))
@@ -231,21 +270,33 @@ function SpecialSensiEditor({ token }: { token: string }) {
     } finally { setSaving(false) }
   }
 
-  return <form onSubmit={(event) => void save(event)} className="surface-card mb-6 rounded-2xl p-5 sm:p-6">
+  return <div className="admin-product-workspace mb-6">
+    <div className="admin-surface mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5">
+      <div><p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Manage cards</p><h2 className="font-display mt-1 text-xl font-bold">Special Sensi products</h2><p className="mt-1 text-sm text-zinc-500">Create multiple device packs. Each card keeps its own image, PDF, price, and live switch.</p></div>
+      <button type="button" onClick={addProduct} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-zinc-800"><span aria-hidden="true">＋</span> Add product</button>
+    </div>
+    <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      {products.map((item) => <button key={item.id} type="button" onClick={() => selectProduct(item)} aria-pressed={!draftId && selectedId === item.id} className={`admin-surface rounded-xl p-3 text-left transition duration-200 hover:-translate-y-0.5 ${!draftId && selectedId === item.id ? 'ring-2 ring-emerald-500' : ''}`}>
+        <span className="block truncate text-sm font-bold">{item.title}</span><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${item.is_available ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-500'}`}>{item.is_available ? 'Live' : 'Hidden'}</span>
+      </button>)}
+      {draftId ? <div className="admin-surface rounded-xl p-3 ring-2 ring-emerald-500"><span className="block text-sm font-bold">New product draft</span><span className="mt-1 text-xs text-zinc-500">Not published</span></div> : null}
+    </div>
+    <form onSubmit={(event) => void save(event)} className="admin-surface rounded-2xl p-5 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-300">Custom product card</p><h2 className="font-display mt-1 text-xl font-bold">Special Sensi · Device Settings</h2><p className="mt-1 text-sm text-zinc-400">Edit the customer facing card, PDF, and preview image. Buyers get the PDF only after you approve their uploaded payment screenshot.</p></div>
-      <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${available ? 'bg-emerald-500/15 text-emerald-200' : 'bg-zinc-500/15 text-zinc-300'}`}>{available ? 'LIVE' : 'HIDDEN'}</span>
+      <div><p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Custom product card</p><h2 className="font-display mt-1 text-xl font-bold">{draftId ? 'Create Special Sensi' : title || 'Special Sensi'}</h2><p className="mt-1 text-sm text-zinc-500">Set the customer card, PDF, price, and visibility. Payment still needs your manual approval.</p></div>
+      <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${available ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-600'}`}>{available ? 'LIVE' : 'HIDDEN'}</span>
     </div>
     <div className="mt-5 grid gap-4 sm:grid-cols-2">
-      <label className="text-sm font-medium text-zinc-200">Card title<input value={title} maxLength={100} required onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" /></label>
-      <label className="text-sm font-medium text-zinc-200">Price (₹)<input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" /></label>
-      <label className="text-sm font-medium text-zinc-200 sm:col-span-2">Description<textarea value={description} required minLength={5} maxLength={1200} rows={4} onChange={(event) => setDescription(event.target.value)} className="mt-2 w-full resize-y rounded-lg border border-white/15 bg-black/50 px-3 py-3 text-white" placeholder="Describe included phone models, RAM, refresh rate, and what the buyer receives." /></label>
+      <label className="text-sm font-medium text-zinc-700">Card title<input value={title} maxLength={100} required onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-zinc-200 bg-white px-3 py-3 text-zinc-950 shadow-sm" /></label>
+      <label className="text-sm font-medium text-zinc-700">Price (₹)<input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-2 w-full rounded-lg border border-zinc-200 bg-white px-3 py-3 text-zinc-950 shadow-sm" /></label>
+      <label className="text-sm font-medium text-zinc-700 sm:col-span-2">Description<textarea value={description} required minLength={5} maxLength={1200} rows={4} onChange={(event) => setDescription(event.target.value)} className="mt-2 w-full resize-y rounded-lg border border-zinc-200 bg-white px-3 py-3 text-zinc-950 shadow-sm" placeholder="Describe included phone models, RAM, refresh rate, and what the buyer receives." /></label>
       <label className="text-sm font-medium text-zinc-200">Sensi PDF {product?.has_pdf ? '(uploaded · choose to replace)' : '(required to go live)'}<input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] ?? null)} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 p-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:font-semibold file:text-white" /><span className="mt-1 block text-[11px] text-zinc-500">Secure upload · PDF up to 10 MB</span></label>
       <label className="text-sm font-medium text-zinc-200">Sensi screenshot / card image {product?.has_image ? '(uploaded · choose to replace)' : '(required to go live)'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} className="mt-2 block w-full rounded-lg border border-white/15 bg-black/50 p-2 text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-white/10 file:px-3 file:py-2 file:font-semibold file:text-white" /><span className="mt-1 block text-[11px] text-zinc-500">PNG, JPEG, or WebP · up to 3 MB</span></label>
     </div>
-    <label className="mt-4 flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 p-3 text-sm text-zinc-200"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show this product card on the store and allow orders</label>
-    <div className="mt-4 flex flex-wrap items-center gap-3"><button type="submit" disabled={saving || !title.trim() || description.trim().length < 5} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-rose-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Save Special Sensi</button>{message ? <p role="status" className={`text-sm ${message.includes('saved') ? 'text-emerald-300' : 'text-rose-300'}`}>{message}</p> : null}</div>
-  </form>
+    <label className="mt-4 flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-700"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show this product card on the store and allow orders</label>
+    <div className="mt-4 flex flex-wrap items-center gap-3"><button type="submit" disabled={saving || !title.trim() || description.trim().length < 5} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-zinc-800 disabled:opacity-50">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}{draftId ? 'Create product' : 'Save product'}</button>{message ? <p role="status" className={`text-sm ${message.toLowerCase().includes('saved') ? 'text-emerald-700' : 'text-zinc-500'}`}>{message}</p> : null}</div>
+    </form>
+  </div>
 }
 
 function ProductEditor({ product, token, onSaved }: { product: AdminProduct; token: string; onSaved: (product: AdminProduct) => void }) {
@@ -404,6 +455,39 @@ function ApkProductEditor({ product, token, onSaved }: { product?: AdminProduct;
     <label className="mt-4 inline-flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show APK card in the store</label>
     <div className="mt-4 flex items-center gap-3"><button type="submit" disabled={saving} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-rose-700 px-4 py-2 text-sm font-bold disabled:opacity-50">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Save APK settings</button>{message ? <p role="status" className={`text-xs ${message === 'Saved' ? 'text-emerald-300' : 'text-rose-300'}`}>{message}</p> : null}</div>
   </form>
+}
+
+function ApkProductsAdmin({ products, token, onSaved }: { products: AdminProduct[]; token: string; onSaved: (product: AdminProduct) => void }) {
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState('')
+  const createProduct = async () => {
+    setCreating(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/products', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+      })
+      const body = await response.json() as { product?: AdminProduct; error?: string }
+      if (!response.ok || !body.product) throw new Error(body.error || 'Could not add an APK product')
+      onSaved(body.product)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not add an APK product')
+    } finally {
+      setCreating(false)
+    }
+  }
+  return <div className="mb-6 space-y-4">
+    <div className="admin-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5">
+      <div><p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Android downloads</p><h2 className="font-display mt-1 text-xl font-bold">APK product cards</h2><p className="mt-1 text-sm text-zinc-500">Add as many APK cards as needed. Each card has its own image, file, price, and visibility.</p></div>
+      <button type="button" onClick={() => void createProduct()} disabled={creating} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-zinc-800 disabled:opacity-60">{creating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <span aria-hidden="true">＋</span>}Add APK</button>
+    </div>
+    {error ? <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p> : null}
+    <div className="grid gap-4 xl:grid-cols-2">
+      {products.map((product) => <ApkProductEditor key={product.id} product={product} token={token} onSaved={onSaved} />)}
+      {!products.length ? <div className="admin-surface rounded-2xl p-5 text-sm text-zinc-500">No APK products yet. Add the first card to start.</div> : null}
+    </div>
+  </div>
 }
 
 function SpecialOfferEditor({ offer, token, onSaved, onRemoved }: {
@@ -840,7 +924,7 @@ function StoreAdminPage() {
       : new Date(right.created_at).getTime() - new Date(left.created_at).getTime())
 
   return (
-    <main className="min-h-screen bg-[#060608] px-4 py-10 text-white sm:px-6">
+    <main className="admin-shell min-h-screen bg-[#f4f6f5] px-4 py-8 text-zinc-950 sm:px-6 sm:py-10">
       <div className="mx-auto max-w-7xl">
         <p className="font-mono-code text-xs font-semibold tracking-widest text-rose-300 uppercase">Private store tools</p>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -874,13 +958,13 @@ function StoreAdminPage() {
             <label htmlFor="admin-password" className="text-sm font-semibold text-zinc-200">Admin password</label>
             <div className="mt-2 flex gap-2">
               <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm" />
-              <button type="submit" disabled={!password || loading} className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold disabled:opacity-50">
+              <button type="submit" disabled={!password || loading} className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
                 {loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LockKeyhole className="h-4 w-4" aria-hidden="true" />} Login
               </button>
             </div>
           </form>
         ) : (
-          <section className="mt-7 grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
+          <section className="admin-dashboard-enter mt-7 grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
             <nav aria-label="Admin sections" className="grid grid-cols-2 content-start gap-2 md:sticky md:top-5 md:grid-cols-1">
               {([
                 ['orders', 'Orders'],
@@ -914,9 +998,9 @@ function StoreAdminPage() {
               </div>
             </div> : null}
             {activeSection === 'special-sensi' ? <SpecialSensiEditor token={token} /> : null}
-            {activeSection === 'apk' ? <ApkProductEditor product={products.find((product) => product.kind === 'apk')} token={token} onSaved={(updated) => setProducts((current) => current.map((item) => item.id === updated.id ? updated : item))} /> : null}
+            {activeSection === 'apk' ? <ApkProductsAdmin products={products.filter((product) => product.kind === 'apk')} token={token} onSaved={(updated) => setProducts((current) => current.some((item) => item.id === updated.id) ? current.map((item) => item.id === updated.id ? updated : item) : [...current, updated])} /> : null}
             {activeSection === 'offers' ? <SpecialOffersAdmin token={token} /> : null}
-            {activeSection === 'earnings' ? <div className="mb-6 space-y-4">
+            {activeSection === 'earnings' ? <div className="admin-earnings mb-6 space-y-4">
               <div role="tablist" aria-label="Earnings view" className="surface-card grid grid-cols-2 gap-2 rounded-xl p-2">
                 {([['per-day', 'Per day earning'], ['total', 'Total earning']] as const).map(([view, label]) => <button
                   key={view}
