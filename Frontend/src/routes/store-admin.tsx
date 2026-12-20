@@ -830,9 +830,10 @@ function StoreAdminPage() {
   }, [token])
 
   const review = async (id: string, action: 'approve' | 'reject') => {
-    const order = orders.find((item) => item.id === id)
-    const actionLabel = action === 'approve' ? 'approve this payment' : 'reject this order'
-    if (!window.confirm(`Are you sure you want to ${actionLabel}${order ? ` for ${order.product_title || order.product} · ₹${order.amount_inr}` : ''}?`)) return
+    if (action === 'reject') {
+      const order = orders.find((item) => item.id === id)
+      if (!window.confirm(`Are you sure you want to reject this order${order ? ` for ${order.product_title || order.product} · ₹${order.amount_inr}` : ''}?`)) return
+    }
     setUpdating(id)
     setError('')
     try {
