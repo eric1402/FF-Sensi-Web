@@ -9,9 +9,16 @@ export interface PublicStoreProduct {
   image_url?: string
 }
 
-export async function fetchStoreProducts() {
-  const response = await fetch('/api/products')
-  if (!response.ok) throw new Error('Could not load store products')
-  const body = await response.json() as { products?: PublicStoreProduct[] }
-  return body.products ?? []
+let productRequest: Promise<PublicStoreProduct[]> | undefined
+let requestedAt = 0
+
+export function fetchStoreProducts() {
+  if (productRequest && Date.now() - requestedAt < 15_000) return productRequest
+  requestedAt = Date.now()
+  productRequest = fetch('/api/products').then(async (response) => {
+    if (!response.ok) throw new Error('Could not load store products')
+    const body = await response.json() as { products?: PublicStoreProduct[] }
+    return body.products ?? []
+  }).catch((error: unknown) => { productRequest = undefined; throw error })
+  return productRequest
 }

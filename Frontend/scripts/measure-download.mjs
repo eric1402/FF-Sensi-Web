@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { neon } from '@neondatabase/serverless'
+import { neon, neonConfig } from '@neondatabase/serverless'
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import '../src/server/neonFetch.ts'
@@ -35,9 +35,10 @@ for (const kind of ['apk', 'pdf']) {
       ${product.file_name}, ${product.price_inr}, 'paid', now(), now(), ${hash(token)}, ${hash(randomBytes(32))})`
     console.log(`Starting ${kind} transfer`)
     const start = performance.now()
-    const response = await fetch(`${base}/api/orders/${id}/download`, {
-      method: 'POST', body: new URLSearchParams({ accessToken: token }), signal: AbortSignal.timeout(180_000),
+    const response = await neonConfig.fetchFunction(`${base}/api/orders/${id}/download`, {
+      method: 'POST', body: new URLSearchParams({ accessToken: token }), signal: AbortSignal.timeout(60_000),
     })
+    console.log(`${kind} response HTTP ${response.status}`)
     if (!response.ok || !response.body) throw new Error(`${kind} download returned HTTP ${response.status}`)
     const reader = response.body.getReader()
     const digest = createHash('sha256')

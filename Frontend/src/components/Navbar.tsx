@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Menu, SlidersHorizontal, X } from 'lucide-react'
-import {
-  FEATURED_PRICE_INR,
-  GENERATOR_PRICE_INR,
-  NAV_LINKS,
-} from '../data/sensistore'
+import { NAV_LINKS } from '../data/sensistore'
+import { useStorePrices } from '../lib/useStorePrices'
 
 export function Navbar() {
+  const prices = useStorePrices()
   const [mobileOpen, setMobileOpen] = useState(false)
 
   useEffect(() => {
@@ -59,14 +57,14 @@ export function Navbar() {
               className="h-3.5 w-3.5 text-[#ff2e4c]"
               aria-hidden="true"
             />
-            Device Sensi — ₹{GENERATOR_PRICE_INR}
+            Device Sensi{prices.generator !== undefined ? ` — ₹${prices.generator}` : ''}
           </Link>
           <Link
             to="/"
             hash="catalog"
             className="inline-flex items-center justify-center rounded-lg bg-[#e11d48] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#ff2e4c]"
           >
-            Brazilian Sensi — ₹{FEATURED_PRICE_INR}
+            Brazilian Sensi{prices.brazilian !== undefined ? ` — ₹${prices.brazilian}` : ''}
           </Link>
         </div>
 
@@ -115,7 +113,7 @@ export function Navbar() {
                 className="h-4 w-4 text-[#ff2e4c]"
                 aria-hidden="true"
               />
-              Generate Your Device Sensi — ₹{GENERATOR_PRICE_INR}
+              Generate Your Device Sensi{prices.generator !== undefined ? ` — ₹${prices.generator}` : ''}
             </Link>
             <Link
               to="/"
@@ -123,7 +121,7 @@ export function Navbar() {
               onClick={() => setMobileOpen(false)}
               className="inline-flex w-full items-center justify-center rounded-lg bg-[#e11d48] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#ff2e4c]"
             >
-              Brazilian Sensi Pack — ₹{FEATURED_PRICE_INR}
+              Brazilian Sensi Pack{prices.brazilian !== undefined ? ` — ₹${prices.brazilian}` : ''}
             </Link>
           </div>
         </div>

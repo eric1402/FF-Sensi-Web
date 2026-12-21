@@ -5,9 +5,10 @@ import {
   SlidersHorizontal,
   Smartphone,
 } from 'lucide-react'
-import { FEATURED_PRICE_INR, GENERATOR_PRICE_INR } from '../data/sensistore'
+import { useStorePrices } from '../lib/useStorePrices'
 
 export function Hero() {
+  const prices = useStorePrices()
   return (
     <section
       id="hero"
@@ -41,7 +42,7 @@ export function Hero() {
           </div>
 
           <h1 className="font-display mt-5 text-3xl font-bold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-6xl">
-            Brazilian Sensi for All RAMs &amp; iPhone — now at ₹{FEATURED_PRICE_INR}.
+            Brazilian Sensi for All RAMs &amp; iPhone{prices.brazilian !== undefined ? ` — now at ₹${prices.brazilian}` : ''}.
           </h1>
 
           <p className="mt-5 max-w-xl text-base leading-relaxed text-zinc-300 sm:text-lg">
@@ -53,7 +54,7 @@ export function Hero() {
             <strong className="font-semibold text-white">
               Generate Your Device Sensi
             </strong>{' '}
-            for ₹{GENERATOR_PRICE_INR}. Manual in-game settings only—no APKs, no scripts.
+            {prices.generator !== undefined ? `for ₹${prices.generator}.` : '.'} Manual in-game settings only.
           </p>
 
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -61,7 +62,7 @@ export function Hero() {
               href="#catalog"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#e11d48] px-6 py-3.5 text-sm font-bold text-white shadow-[0_0_28px_rgba(225,29,72,0.35)] transition-colors hover:bg-[#ff2e4c] sm:text-base"
             >
-              Get Brazilian Sensi — ₹{FEATURED_PRICE_INR}
+              Get Brazilian Sensi{prices.brazilian !== undefined ? ` — ₹${prices.brazilian}` : ''}
               <ArrowDownRight className="h-4 w-4" aria-hidden="true" />
             </a>
             <Link
@@ -69,7 +70,7 @@ export function Hero() {
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/45 bg-rose-500/12 px-6 py-3.5 text-sm font-semibold text-rose-100 transition-colors hover:border-rose-400 hover:bg-rose-500/20 sm:text-base"
             >
               <Smartphone className="h-4 w-4 text-[#ff2e4c]" aria-hidden="true" />
-              Generate Your Device Sensi — ₹{GENERATOR_PRICE_INR}
+              Generate Your Device Sensi{prices.generator !== undefined ? ` — ₹${prices.generator}` : ''}
             </Link>
           </div>
 
@@ -80,7 +81,7 @@ export function Hero() {
                 Featured Pack
               </dt>
               <dd className="font-display mt-1 text-base font-bold text-white">
-                ₹{FEATURED_PRICE_INR} • All RAMs + iOS
+                {prices.brazilian !== undefined ? `₹${prices.brazilian} • ` : ''}All RAMs + iOS
               </dd>
             </div>
             <div className="rounded-xl border border-white/10 bg-black/55 p-3.5 backdrop-blur-xs">
@@ -89,7 +90,7 @@ export function Hero() {
                 Custom Device Sensi
               </dt>
               <dd className="font-display mt-1 text-base font-bold text-white">
-                ₹{GENERATOR_PRICE_INR} • By Phone Model
+                {prices.generator !== undefined ? `₹${prices.generator} • ` : ''}By Phone Model
               </dd>
             </div>
             <div className="rounded-xl border border-white/10 bg-black/55 p-3.5 backdrop-blur-xs">
