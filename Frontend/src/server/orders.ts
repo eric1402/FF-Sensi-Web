@@ -48,6 +48,10 @@ function database() {
 export async function ensureOrderSchema() {
   schemaReady ??= (async () => {
     const sql = database()
+    // Serverless instances reuse the completed migration marker across cold starts.
+    // Increment the marker name whenever the schema setup below changes.
+    const [migration] = await sql`SELECT to_regclass('public.sensistore_schema_v1') IS NOT NULL AS ready`
+    if (migration?.ready) return
     await sql`CREATE TABLE IF NOT EXISTS sensi_orders (
       id text PRIMARY KEY,
       product text NOT NULL,
@@ -157,6 +161,7 @@ export async function ensureOrderSchema() {
       ON CONFLICT (id) DO NOTHING`
     await sql`UPDATE sensi_orders SET payment_proof_status = 'manual_review', payment_proof_reason = 'Screenshot ready for manual review by the store owner'
       WHERE status = 'pending' AND payment_proof_key IS NOT NULL AND payment_proof_status IS DISTINCT FROM 'manual_review'`
+    await sql`CREATE TABLE IF NOT EXISTS sensistore_schema_v1 (completed_at timestamptz NOT NULL DEFAULT now())`
   })()
   try {
     await schemaReady

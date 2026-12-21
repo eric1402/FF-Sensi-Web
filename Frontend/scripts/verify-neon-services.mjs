@@ -145,6 +145,25 @@ try {
   const customerOrder = await getOrderForCustomer(order.id, order.accessToken)
   if (customerOrder?.status !== 'paid') throw new Error('Customer order status did not reflect approval')
   console.log('PASS Realtime: subscribed to an order, observed approval update, and confirmed customer status.')
+  const { downloadResponse } = await import('../src/server/downloads.ts')
+  const pdfDownload = await downloadResponse(order.id, order.accessToken)
+  const pdfHeader = Buffer.from((await pdfDownload.body.getReader().read()).value ?? []).subarray(0, 5).toString()
+  if (pdfDownload.status !== 200 || !pdfDownload.headers.get('content-disposition')?.includes('attachment') || pdfHeader !== '%PDF-') {
+    throw new Error('Approved PDF download did not stream an attachment')
+  }
+  const sampleApk = Buffer.from('504b03040000000000000000', 'hex')
+  const apkType = 'application/vnd.android.package-archive'
+  const apkTicket = await createSpecialSensiUpload({ asset: 'apk', contentType: apkType, size: sampleApk.length })
+  await uploadSpecialSensiChunk(apkTicket.sessionId, 1, sampleApk)
+  const apkKey = await finishSpecialSensiUpload({ sessionId: apkTicket.sessionId, asset: 'apk', contentType: apkType, size: sampleApk.length, productId: apkDraft.id })
+  temporaryProductFiles.push({ productId: apkDraft.id, key: apkKey, kind: 'apk' })
+  await sql`UPDATE sensi_orders SET product = ${apkDraft.id}, pdf_key = ${apkKey}, file_content_type = ${apkType}, file_name = 'verification.apk' WHERE id = ${order.id}`
+  const apkDownload = await downloadResponse(order.id, order.accessToken)
+  const apkBytes = Buffer.from(await apkDownload.arrayBuffer())
+  if (apkDownload.status !== 200 || apkDownload.headers.get('content-type') !== apkType || !apkBytes.equals(sampleApk)) {
+    throw new Error('Approved APK download did not stream the expected attachment')
+  }
+  console.log('PASS Downloads: approved PDF and sample APK streamed through the customer download handler.')
 } finally {
   subscription?.unsubscribe()
   client?.close()
@@ -156,9 +175,10 @@ try {
     const { deleteProductImage } = await import('../src/server/storage.ts')
     await deleteProductImage('apk-app', productImageKey).catch(() => undefined)
   }
-  const { deleteProductImage, deleteProductPdf } = await import('../src/server/storage.ts')
+  const { deleteProductImage, deleteProductPdf, deleteProductApk } = await import('../src/server/storage.ts')
   for (const file of temporaryProductFiles) {
     if (file.kind === 'pdf') await deleteProductPdf(file.productId, file.key).catch(() => undefined)
+    else if (file.kind === 'apk') await deleteProductApk(file.productId, file.key).catch(() => undefined)
     else await deleteProductImage(file.productId, file.key).catch(() => undefined)
   }
   httpsAgent.destroy()

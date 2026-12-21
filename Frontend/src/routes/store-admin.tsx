@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { playAdminBell } from '../lib/adminBell'
 import { createFileRoute } from '@tanstack/react-router'
 import { createRealtimeClient } from '@neon/realtime/client'
-import { Archive, ArchiveRestore, BadgeCheck, Check, ChevronDown, CircleHelp, Clock3, Copy, CreditCard, ExternalLink, Eye, FileUp, FolderKanban, Gauge, LayoutDashboard, LoaderCircle, LockKeyhole, Menu, Package, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag, Store, Wallet, X, Zap } from 'lucide-react'
+import { Archive, ArchiveRestore, BadgeCheck, Bell, Check, ChevronDown, CircleHelp, Clock3, Copy, CreditCard, ExternalLink, Eye, FileUp, FolderKanban, Gauge, LayoutDashboard, LoaderCircle, LockKeyhole, Menu, Package, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag, Store, Volume2, VolumeX, Wallet, X, Zap } from 'lucide-react'
 
 export const Route = createFileRoute('/store-admin')({ component: StoreAdminPage })
 
@@ -54,7 +55,9 @@ function OrderStatus({ status }: { status: AdminOrder['status'] }) {
   return <span className={`admin-status-pill status-${status}`}>{status === 'paid' ? 'Approved' : status === 'pending' ? 'Pending' : 'Rejected'}</span>
 }
 
-function ProofThumbnail({ orderId, token, onOpen }: { orderId: string; token: string; onOpen: () => void }) {
+type LoadProof = (id: string, version?: string | null) => Promise<Blob>
+
+function ProofThumbnail({ orderId, version, loadProof, onOpen }: { orderId: string; version?: string | null; loadProof: LoadProof; onOpen: () => void }) {
   const host = useRef<HTMLDivElement>(null)
   const [url, setUrl] = useState('')
   const [failed, setFailed] = useState(false)
@@ -64,17 +67,12 @@ function ProofThumbnail({ orderId, token, onOpen }: { orderId: string; token: st
     if (!element || failed) return
     let disposed = false
     let objectUrl = ''
-    const controller = new AbortController()
     const load = async () => {
       try {
-        const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/proof`, {
-          headers: { authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal,
-        })
-        if (!response.ok) throw new Error('Screenshot unavailable')
-        objectUrl = URL.createObjectURL(await response.blob())
-        if (!disposed) setUrl(objectUrl)
-      } catch (error) {
-        if (!disposed && !(error instanceof DOMException && error.name === 'AbortError')) setFailed(true)
+        const blob = await loadProof(orderId, version)
+        if (!disposed) { objectUrl = URL.createObjectURL(blob); setUrl(objectUrl) }
+      } catch {
+        if (!disposed) setFailed(true)
       }
     }
     if (typeof IntersectionObserver === 'undefined') void load()
@@ -83,10 +81,10 @@ function ProofThumbnail({ orderId, token, onOpen }: { orderId: string; token: st
         if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); void load() }
       }, { rootMargin: '240px' })
       observer.observe(element)
-      return () => { disposed = true; controller.abort(); observer.disconnect(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+      return () => { disposed = true; observer.disconnect(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
     }
-    return () => { disposed = true; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [failed, orderId, token])
+    return () => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [orderId, version, loadProof])
 
   return <div ref={host} className="admin-proof-thumb-wrap">{url ? <button type="button" onClick={onOpen} className="admin-proof-thumb" aria-label="View payment screenshot"><img src={url} alt="Uploaded payment screenshot thumbnail" /></button> : <button type="button" onClick={onOpen} className={`admin-proof-thumb-empty ${failed ? 'is-error' : ''}`}><CreditCard className="h-4 w-4" /><span>{failed ? 'View proof' : 'Loading proof'}</span></button>}</div>
 }
@@ -716,6 +714,52 @@ function StoreAdminPage() {
   const liveSubscription = useRef<{ unsubscribe: () => void } | null>(null)
   const liveStarting = useRef(false)
   const refreshInFlight = useRef(false)
+  const refreshQueued = useRef(false)
+  const lastSummaryAt = useRef(0)
+  const seenProofs = useRef<Set<string> | null>(null)
+  const proofCache = useRef(new Map<string, Promise<Blob>>())
+  const audio = useRef<AudioContext | null>(null)
+  const soundEnabled = useRef(true)
+  const [soundState, setSoundState] = useState<'locked' | 'on' | 'off'>('locked')
+  const [notice, setNotice] = useState('')
+
+  const loadProof = useCallback<LoadProof>((id, version) => {
+    const key = `${id}:${version ?? ''}`
+    const cached = proofCache.current.get(key)
+    if (cached) return cached
+    const request = fetch(`/api/admin/orders/${encodeURIComponent(id)}/proof`, {
+      headers: { authorization: `Bearer ${token}` }, cache: 'no-store',
+    }).then((response) => {
+      if (!response.ok) throw new Error('Could not load payment screenshot')
+      return response.blob()
+    }).catch((error: unknown) => { proofCache.current.delete(key); throw error })
+    if (proofCache.current.size >= 12) {
+      const oldest = proofCache.current.keys().next().value
+      if (oldest) proofCache.current.delete(oldest)
+    }
+    proofCache.current.set(key, request)
+    return request
+  }, [token])
+
+  const unlockSound = () => {
+    if (!soundEnabled.current) return
+    try {
+      const context = audio.current ?? new AudioContext()
+      audio.current = context
+      void context.resume().then(() => setSoundState(context.state === 'running' ? 'on' : 'locked')).catch(() => undefined)
+    } catch { /* Visual notifications remain available. */ }
+  }
+
+  const toggleSound = () => {
+    if (soundEnabled.current && soundState === 'on') {
+      soundEnabled.current = false
+      setSoundState('off')
+    } else {
+      soundEnabled.current = true
+      unlockSound()
+      if (audio.current?.state === 'running') playAdminBell(audio.current)
+    }
+  }
 
   const startLiveUpdates = async (accessToken: string) => {
     if (liveStarting.current || liveSubscription.current) return
@@ -731,8 +775,7 @@ function StoreAdminPage() {
       const subscription = client.subscribe(body.sealedQuery as Parameters<typeof client.subscribe>[0])
       subscription.onChange((snapshot) => {
         if (Array.isArray(snapshot.data)) {
-          setOrders(snapshot.data as AdminOrder[])
-          void refresh(accessToken)
+          void refresh(accessToken, false, false, true)
         }
       })
       liveClient.current = client
@@ -744,22 +787,29 @@ function StoreAdminPage() {
     }
   }
 
-  const refresh = async (accessToken = token, loadHours = false, loadProducts = false) => {
-    if (!accessToken || refreshInFlight.current) return
+  const refresh = async (accessToken = token, loadHours = false, loadProducts = false, background = false) => {
+    if (!accessToken) return
+    if (refreshInFlight.current) { refreshQueued.current = true; if (!background) lastSummaryAt.current = 0; return }
     refreshInFlight.current = true
-    setLoading(true)
-    setError('')
+    const includeSummary = !background || Date.now() - lastSummaryAt.current > 60_000
+    if (!background) { setLoading(true); setError('') }
     try {
       const headers = { authorization: `Bearer ${accessToken}` }
       const [response, productResponse, hoursResponse] = await Promise.all([
-        fetch('/api/admin/orders', { headers, cache: 'no-store' }),
+        fetch(`/api/admin/orders${includeSummary ? '' : '?compact=1'}`, { headers, cache: 'no-store' }),
         loadProducts ? fetch('/api/admin/products', { headers, cache: 'no-store' }) : Promise.resolve(null),
         loadHours ? fetch('/api/admin/store-hours', { headers, cache: 'no-store' }) : Promise.resolve(null),
       ])
       const body = await response.json() as { orders?: AdminOrder[]; summary?: Partial<AdminSummary>; error?: string }
       if (!response.ok) throw new Error(body.error || 'Admin access failed')
       setOrders(body.orders ?? [])
-      setSummary({
+      const proofs = new Set((body.orders ?? []).filter((order) => order.status === 'pending' && order.has_payment_proof && order.payment_proof_status === 'manual_review' && !order.admin_archived_at).map((order) => `${order.id}:${order.payment_proof_uploaded_at ?? ''}`))
+      if (seenProofs.current && [...proofs].some((key) => !seenProofs.current?.has(key))) {
+        setNotice('New payment screenshot ready for approval')
+        if (soundEnabled.current && audio.current?.state === 'running') playAdminBell(audio.current)
+      }
+      seenProofs.current = proofs
+      if (body.summary) { lastSummaryAt.current = Date.now(); setSummary({
         total_order_count: body.summary?.total_order_count ?? 0,
         approved_order_count: body.summary?.approved_order_count ?? 0,
         rejected_order_count: body.summary?.rejected_order_count ?? 0,
@@ -769,7 +819,7 @@ function StoreAdminPage() {
         today_rejected_order_count: body.summary?.today_rejected_order_count ?? 0,
         today_approved_amount_inr: body.summary?.today_approved_amount_inr ?? 0,
         daily_earnings: body.summary?.daily_earnings ?? [],
-      })
+      }) }
       if (productResponse) {
         const productBody = await productResponse.json() as { products?: AdminProduct[]; error?: string }
         if (!productResponse.ok) throw new Error(productBody.error || 'Could not load products')
@@ -783,10 +833,14 @@ function StoreAdminPage() {
       sessionStorage.setItem('sensistore:admin-token', accessToken)
       void startLiveUpdates(accessToken)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not load orders')
+      if (!background) setError(reason instanceof Error ? reason.message : 'Could not load orders')
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
       refreshInFlight.current = false
+      if (refreshQueued.current) {
+        refreshQueued.current = false
+        window.setTimeout(() => void refresh(accessToken, false, false, true), 150)
+      }
     }
   }
 
@@ -824,10 +878,18 @@ function StoreAdminPage() {
 
   useEffect(() => {
     if (!token) return
-    const timer = window.setInterval(() => void refresh(token), 3_000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(token, false, false, true) }, 20_000)
+    window.addEventListener('pointerdown', unlockSound, { once: true })
+    window.addEventListener('keydown', unlockSound, { once: true })
+    return () => { window.clearInterval(timer); window.removeEventListener('pointerdown', unlockSound); window.removeEventListener('keydown', unlockSound) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 7000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   const review = async (id: string, action: 'approve' | 'reject') => {
     if (action === 'reject') {
@@ -861,11 +923,7 @@ function StoreAdminPage() {
     setSelectedOrderId(id)
     const order = orders.find((item) => item.id === id)
     try {
-      const response = await fetch(`/api/admin/orders/${encodeURIComponent(id)}/proof`, {
-        headers: { authorization: `Bearer ${token}` }, cache: 'no-store',
-      })
-      if (!response.ok) throw new Error('Could not load payment screenshot')
-      const blobUrl = URL.createObjectURL(await response.blob())
+      const blobUrl = URL.createObjectURL(await loadProof(id, order?.payment_proof_uploaded_at))
       setProofImage((previous) => { if (previous) URL.revokeObjectURL(previous); return blobUrl })
       if (order?.payment_proof_uploaded_at) setViewedProof(`${id}:${order.payment_proof_uploaded_at}`)
     } catch (reason) {
@@ -963,6 +1021,12 @@ function StoreAdminPage() {
     liveClient.current?.close()
     liveSubscription.current = null
     liveClient.current = null
+    proofCache.current.clear()
+    seenProofs.current = null
+    audio.current?.close().catch(() => undefined)
+    audio.current = null
+    setSoundState('locked')
+    setNotice('')
     sessionStorage.removeItem('sensistore:admin-token')
     setToken('')
     setPassword('')
@@ -983,7 +1047,7 @@ function StoreAdminPage() {
     .filter((order) => !normalizedOrderSearch || [order.id, order.customer_name, order.product_title, order.product]
       .some((value) => String(value ?? '').toLocaleLowerCase().includes(normalizedOrderSearch)))
   const matchesOrderFilter = (order: AdminOrder, filter: OrderFilter) => filter === 'all'
-    || (filter === 'pending' && order.status === 'pending' && order.payment_proof_status === 'manual_review')
+    || (filter === 'pending' && order.status === 'pending' && Boolean(order.has_payment_proof) && order.payment_proof_status === 'manual_review')
     || (filter === 'needs-proof' && order.status === 'pending' && !order.has_payment_proof)
     || (filter === 'uploaded' && Boolean(order.has_payment_proof))
     || (filter === 'paid' && order.status === 'paid')
@@ -1028,6 +1092,8 @@ function StoreAdminPage() {
 
   return (
     <main className="admin-shell min-h-screen bg-[#F7F9FC] text-slate-900">
+      {notice && token ? <button type="button" role="status" onClick={() => { navigate('orders'); setOrderFilter('pending'); setNotice('') }} className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl bg-emerald-700 px-5 py-4 text-sm font-semibold text-white shadow-xl"><Bell className="h-5 w-5" />{notice}</button> : null}
+      {token ? <button type="button" onClick={toggleSound} className="fixed bottom-5 left-5 z-40 flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-md">{soundState === 'off' ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}{soundState === 'off' ? 'Sound off' : soundState === 'on' ? 'Sound on' : 'Enable sound'}</button> : null}
       <div className={`${token ? '' : 'mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10'}`}>
         <div className="mb-8 flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-200"><Store className="h-5 w-5" /></div><div><p className="text-lg font-bold tracking-tight">SensiStore</p><p className="text-[10px] font-bold tracking-[.18em] text-slate-500">ADMIN PANEL</p></div></div>
 
@@ -1202,7 +1268,7 @@ function StoreAdminPage() {
                 return <article key={order.id} className={`admin-order-card order-${order.status}`}>
                   <section className="admin-order-card-section admin-order-customer"><div className="admin-customer-avatar">{customer === 'Name not provided' ? '?' : customer.charAt(0).toUpperCase()}</div><div className="admin-order-section-copy"><span className="admin-card-label">Customer / payer</span><strong className="admin-customer-name">{customer}</strong><small>{new Date(order.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</small></div></section>
                   <section className="admin-order-card-section admin-order-info"><span className="admin-card-label">Order details</span><div className="admin-order-id-row"><code title={order.id}>{order.id}</code><button type="button" title={copiedOrderId === order.id ? 'Copied' : 'Copy order ID'} aria-label="Copy order ID" onClick={() => void copyOrderId(order.id)}>{copiedOrderId === order.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}</button></div><strong className="admin-order-product">{order.product_title || (order.product === 'generator' ? 'Device Sensi Generator' : order.product)}</strong><small>{productType} · <b>₹{Number(order.amount_inr).toLocaleString('en-IN')}</b></small>{order.device_profile ? <small>{order.device_profile.deviceModel} · {order.device_profile.platform} · {order.device_profile.ram}</small> : null}</section>
-                  <section className="admin-order-card-section admin-order-proof"><span className="admin-card-label">Payment screenshot</span>{order.has_payment_proof ? <div className="admin-proof-action-row"><ProofThumbnail key={`${order.id}:${order.payment_proof_uploaded_at ?? ''}`} orderId={order.id} token={token} onOpen={() => void openProof(order.id)} /><button type="button" onClick={() => void openProof(order.id)} className="admin-proof-view-button"><Eye className="h-4 w-4" /> View Screenshot</button></div> : <span className="admin-not-uploaded"><CreditCard className="h-4 w-4" /> Not Uploaded</span>}{order.payment_proof_uploaded_at && order.status === 'pending' ? <small className="admin-timer">Auto-reject in {formatShortTimer(new Date(order.payment_proof_uploaded_at).getTime() + 15 * 60_000 - Date.now())}</small> : null}</section>
+                  <section className="admin-order-card-section admin-order-proof"><span className="admin-card-label">Payment screenshot</span>{order.has_payment_proof ? <div className="admin-proof-action-row"><ProofThumbnail key={`${order.id}:${order.payment_proof_uploaded_at ?? ''}`} orderId={order.id} version={order.payment_proof_uploaded_at} loadProof={loadProof} onOpen={() => void openProof(order.id)} /><button type="button" onClick={() => void openProof(order.id)} className="admin-proof-view-button"><Eye className="h-4 w-4" /> View Screenshot</button></div> : <span className="admin-not-uploaded"><CreditCard className="h-4 w-4" /> Not Uploaded</span>}{order.payment_proof_uploaded_at && order.status === 'pending' ? <small className="admin-timer">Auto-reject in {formatShortTimer(new Date(order.payment_proof_uploaded_at).getTime() + 15 * 60_000 - Date.now())}</small> : null}</section>
                   <section className="admin-order-card-section admin-order-state"><span className="admin-card-label">Payment status</span>{order.status === 'paid' ? <OrderStatus status="paid" /> : order.status === 'rejected' ? <OrderStatus status="rejected" /> : order.has_payment_proof ? <><span className="admin-order-state-pill is-review">For Approval</span><span className="admin-order-state-pill is-uploaded">SS Uploaded</span></> : <span className="admin-order-state-pill is-missing">Needs Screenshot</span>}{order.admin_archived_at ? <span className="admin-cleared-tag">Cleared</span> : null}</section>
                   <section className="admin-order-card-section admin-order-details-action"><span className="admin-card-label">Details</span><button type="button" className="admin-details-button" onClick={() => setSelectedOrderId(order.id)}>View Details <ChevronDown className="h-4 w-4 -rotate-90" /></button></section>
                   <section className="admin-order-card-section admin-order-actions-section"><span className="admin-card-label">Actions</span>{order.status === 'pending' ? <div className="admin-card-action-buttons"><button type="button" onClick={() => void review(order.id, 'approve')} disabled={updating === order.id || !order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}`} className="admin-approve-button"><Check className="h-4 w-4" /> Approve</button><button type="button" onClick={() => void review(order.id, 'reject')} disabled={updating === order.id} className="admin-reject-button"><X className="h-4 w-4" /> Reject</button>{!order.has_payment_proof || viewedProof !== `${order.id}:${order.payment_proof_uploaded_at ?? ''}` ? <small className="admin-approval-help">{order.has_payment_proof ? 'View screenshot to enable approval' : 'Screenshot required before approval'}</small> : null}</div> : order.admin_archived_at ? <button type="button" onClick={() => void setArchived(order.status as 'paid' | 'rejected', 'restore', order.id)} className="admin-details-button"><ArchiveRestore className="h-4 w-4" /> Restore order</button> : <span className="admin-readonly-label">No action required</span>}{updating === order.id ? <LoaderCircle className="mt-1 h-4 w-4 animate-spin text-blue-600" aria-label="Updating order" /> : null}</section>

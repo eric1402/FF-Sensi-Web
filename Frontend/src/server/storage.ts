@@ -249,6 +249,13 @@ export async function deleteProductPdf(productId: string, key: string) {
   await storageClient().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }))
 }
 
+export async function deleteProductApk(productId: string, key: string) {
+  if (!/^[a-z0-9-]{2,48}$/.test(productId) || !new RegExp(`^products/catalog/${productId}/[a-f0-9-]+\\.apk$`).test(key)) {
+    throw new Error('Invalid product APK key')
+  }
+  await storageClient().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }))
+}
+
 export async function verifyProductFile(productId: string, key: string, kind: 'pdf' | 'apk') {
   if (!/^[a-z0-9-]{2,48}$/.test(productId)) throw new Error('Invalid product ID')
   const extension = kind === 'apk' ? 'apk' : 'pdf'

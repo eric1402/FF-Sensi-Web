@@ -22,7 +22,7 @@ export async function sealAdminOrdersQuery() {
   const databaseName = new URL(databaseUrl).pathname.replace(/^\//, '') || 'neondb'
   const realtime = createRealtime({ secret, db: databaseName })
   const query = rawSql<LiveAdminOrder>(`
-    SELECT id, product, product_title, customer_name, amount_inr, status, device_profile, created_at, admin_archived_at
+    SELECT id, product, product_title, customer_name, amount_inr, status, device_profile, created_at, admin_archived_at, payment_proof_status, payment_proof_uploaded_at
     FROM sensi_orders
     ORDER BY created_at DESC
     LIMIT 200

@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft, CheckCircle2, Download, ExternalLink, LoaderCircle, Lock, Smartphone, Upload } from 'lucide-react'
 import { Navbar } from '../components/Navbar'
 import { Footer } from '../components/Footer'
+import { ApprovedDownload } from '../components/ApprovedDownload'
 import { readOrderSession, type OrderSession } from '../lib/orderSession'
 
 export const Route = createFileRoute('/checkout/$orderId')({ component: CheckoutPage })
@@ -95,6 +96,7 @@ function CheckoutPage() {
     if (!session) return
     let active = true
     let updating = false
+    let timer: number | undefined
     const update = async () => {
       if (updating) return
       updating = true
@@ -109,6 +111,7 @@ function CheckoutPage() {
         setError('')
         setOrder(body)
         if (body.status !== 'pending') {
+          if (timer !== undefined) window.clearInterval(timer)
           sessionStorage.removeItem(`sensistore:upi-opened:${orderId}`)
           setUpiLaunched(false)
         }
@@ -133,11 +136,7 @@ function CheckoutPage() {
             setError('This offer link is invalid. Please contact the store owner.')
           }
         }
-        if (body.status === 'paid' && body.product !== 'generator') {
-          if (body.product.startsWith('offer-')) return
-          window.location.replace(`/download/${encodeURIComponent(orderId)}`)
-          return
-        }
+        if (body.status === 'paid' && body.product !== 'generator') return
         if (body.status === 'paid' && body.product === 'generator' && !generateStarted.current && !generationFailed.current) {
           generateStarted.current = true
           setGenerating(true)
@@ -165,10 +164,10 @@ function CheckoutPage() {
     }
 
     void update()
-    const timer = window.setInterval(() => void update(), 4_000)
+    timer = window.setInterval(() => void update(), 4_000)
     return () => {
       active = false
-      window.clearInterval(timer)
+      if (timer !== undefined) window.clearInterval(timer)
     }
   }, [orderId, session, generationRetry])
 
@@ -343,7 +342,7 @@ function CheckoutPage() {
                       )
                     )
                   ) : (
-                    <p className="mt-3 text-sm text-zinc-200">Opening your secure download page…</p>
+                    <ApprovedDownload orderId={orderId} accessToken={session.accessToken} isApk={session.product === 'apk-app' || session.product.startsWith('apk-')} />
                   )}
                 </div>
               ) : order?.status === 'rejected' ? (

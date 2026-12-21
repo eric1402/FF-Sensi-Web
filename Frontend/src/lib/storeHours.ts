@@ -59,9 +59,15 @@ export function getStoreHoursStatus(
   return { isOpen, nextOpenAt, closesAt, message, opensAtMinute, closesAtMinute, manualMode }
 }
 
-export async function fetchStoreHoursStatus() {
-  const response = await fetch('/api/store-hours')
-  const status = await response.json() as StoreHoursStatus
-  if (!response.ok) throw new Error('Could not check store hours')
-  return status
+let hoursRequest: Promise<StoreHoursStatus> | undefined
+let hoursFetchedAt = 0
+
+export function fetchStoreHoursStatus() {
+  if (hoursRequest && Date.now() - hoursFetchedAt < 20_000) return hoursRequest
+  hoursFetchedAt = Date.now()
+  hoursRequest = fetch('/api/store-hours').then(async (response) => {
+    if (!response.ok) throw new Error('Could not check store hours')
+    return await response.json() as StoreHoursStatus
+  }).catch((error: unknown) => { hoursRequest = undefined; throw error })
+  return hoursRequest
 }
