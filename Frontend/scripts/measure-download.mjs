@@ -8,6 +8,7 @@ import '../src/server/neonFetch.ts'
 const sql = neon(process.env.DATABASE_URL)
 const base = process.env.SMOKE_BASE_URL || 'https://ff-sensi-web.vercel.app'
 const hash = (value) => createHash('sha256').update(value).digest('hex')
+console.log('Loading available download products')
 const products = await sql`SELECT id, title, pdf_key, file_content_type, file_name, price_inr, kind
   FROM sensi_products WHERE kind IN ('pdf', 'apk') AND pdf_key IS NOT NULL AND is_available = true
   ORDER BY CASE WHEN kind = 'apk' THEN 0 ELSE 1 END, updated_at DESC`
@@ -32,6 +33,7 @@ for (const kind of ['apk', 'pdf']) {
       amount_inr, status, paid_at, admin_archived_at, access_token_hash, idempotency_key_hash)
       VALUES (${id}, ${product.id}, ${product.title}, 'Download verification', ${product.pdf_key}, ${product.file_content_type},
       ${product.file_name}, ${product.price_inr}, 'paid', now(), now(), ${hash(token)}, ${hash(randomBytes(32))})`
+    console.log(`Starting ${kind} transfer`)
     const start = performance.now()
     const response = await fetch(`${base}/api/orders/${id}/download`, {
       method: 'POST', body: new URLSearchParams({ accessToken: token }), signal: AbortSignal.timeout(180_000),
@@ -51,6 +53,7 @@ for (const kind of ['apk', 'pdf']) {
     const elapsed = (performance.now() - start) / 1000
     const expected = Number(response.headers.get('content-length'))
     if (!bytes || (expected && bytes !== expected)) throw new Error(`${kind} transfer incomplete`)
+    console.log(`Received ${kind} transfer`)
     if (process.env.VERIFY_CONTENT === '1') {
       const { getProductPdfStream } = await import('../src/server/storage.ts')
       const original = await getProductPdfStream(product.pdf_key)

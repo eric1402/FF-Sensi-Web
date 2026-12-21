@@ -1,5 +1,5 @@
 import { getOrderForCustomer } from './orders.ts'
-import { getProductDownloadStream } from './storage.ts'
+import { getProductPdfStream } from './storage.ts'
 
 export async function downloadResponse(orderId: string, token: string) {
   if (token.length < 40) return Response.json({ error: 'Not authorized' }, { status: 401 })
@@ -12,7 +12,7 @@ export async function downloadResponse(orderId: string, token: string) {
     const fileName = String(order.file_name || `${String(order.product).replace(/[^a-z0-9-]/gi, '')}.${fallbackExtension}`)
       .replace(/[\\/"\r\n]/g, '').slice(0, 120) || `download.${fallbackExtension}`
     const contentType = String(order.file_content_type || (fallbackExtension === 'apk' ? 'application/vnd.android.package-archive' : 'application/pdf'))
-    const file = await getProductDownloadStream(order.pdf_key)
+    const file = await getProductPdfStream(order.pdf_key)
     const headers = new Headers({
       'content-type': contentType,
       'content-disposition': `attachment; filename="${fileName}"`,
