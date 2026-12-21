@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { lazy, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { Navbar } from '../components/Navbar'
 import { Hero } from '../components/Hero'
 import { ProductCatalog } from '../components/ProductCatalog'
-import { SpecialOffers } from '../components/SpecialOffers'
-import { SpecialSensi } from '../components/SpecialSensi'
+import { DeferredSection } from '../components/DeferredSection'
 import { HowItWorks } from '../components/HowItWorks'
 import { Benefits } from '../components/Benefits'
 import { FaqAccordion } from '../components/FaqAccordion'
@@ -12,6 +11,9 @@ import { Footer } from '../components/Footer'
 import { InfoModal } from '../components/InfoModal'
 import type { FeaturedPack, PolicyDocument } from '../data/sensistore'
 import { clearOrderRequestKey, readRecentBrazilianPurchase, saveOrderSession } from '../lib/orderSession'
+
+const SpecialOffers = lazy(() => import('../components/SpecialOffers').then((module) => ({ default: module.SpecialOffers })))
+const SpecialSensi = lazy(() => import('../components/SpecialSensi').then((module) => ({ default: module.SpecialSensi })))
 
 export const Route = createFileRoute('/')({
   component: SensiStoreHomepage,
@@ -67,8 +69,8 @@ function SensiStoreHomepage() {
           onSelectFeaturedPack={startBrazilianOrder}
           onSelectProduct={startPdfProductOrder}
         />
-        <SpecialSensi />
-        <SpecialOffers />
+        <DeferredSection><SpecialSensi /></DeferredSection>
+        <DeferredSection id="special-offers"><SpecialOffers /></DeferredSection>
         <HowItWorks />
         <Benefits />
         <FaqAccordion />

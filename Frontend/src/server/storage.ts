@@ -226,6 +226,59 @@ export async function getProductPdfStream(key: string, range?: string) {
   return { stream, contentLength: result.ContentLength, contentRange: result.ContentRange, statusCode: result.$metadata.httpStatusCode }
 }
 
+// Read larger downloads in bounded parallel ranges, preserving their byte order.
+export async function getProductDownloadStream(key: string) {
+  const chunkSize = 4 * 1024 * 1024
+  const first = await getProductPdfStream(key, `bytes=0-${chunkSize - 1}`)
+  const total = Number(first.contentRange?.match(/\/(\d+)$/)?.[1])
+  if (first.statusCode !== 206 || !Number.isFinite(total) || total <= chunkSize) {
+    return { stream: first.stream, contentLength: first.contentLength }
+  }
+
+  const reader = first.stream.getReader()
+  let nextOffset = chunkSize
+  let firstDone = false
+  let cancelled = false
+  type Chunk = { bytes: Uint8Array; error?: never } | { bytes?: never; error: unknown }
+  const pending: Array<Promise<Chunk>> = []
+  const fill = () => {
+    while (!cancelled && pending.length < 3 && nextOffset < total) {
+      const start = nextOffset
+      const end = Math.min(total - 1, start + chunkSize - 1)
+      nextOffset = end + 1
+      pending.push((async (): Promise<Chunk> => {
+        try {
+          const part = await getProductPdfStream(key, `bytes=${start}-${end}`)
+          const bytes = new Uint8Array(await new Response(part.stream).arrayBuffer())
+          if (part.statusCode !== 206 || bytes.byteLength !== end - start + 1) throw new Error('Incomplete download segment')
+          return { bytes }
+        } catch (error) { return { error } }
+      })())
+    }
+  }
+  fill()
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (!firstDone) {
+          const part = await reader.read()
+          if (!part.done) { controller.enqueue(part.value); return }
+          firstDone = true
+        }
+        const next = pending.shift()
+        if (!next) { controller.close(); return }
+        const part = await next
+        if (!part.bytes) throw part.error ?? new Error('Download segment unavailable')
+        if (cancelled) return
+        controller.enqueue(part.bytes)
+        fill()
+      } catch (error) { cancelled = true; controller.error(error) }
+    },
+    async cancel() { cancelled = true; await reader.cancel().catch(() => undefined) },
+  })
+  return { stream, contentLength: total }
+}
+
 export async function uploadProductPdf(productId: string, bytes: Buffer) {
   if (!/^[a-z0-9-]{2,48}$/.test(productId)) throw new Error('Invalid product ID')
   if (bytes.byteLength < 8 || bytes.byteLength > 15 * 1024 * 1024 || bytes.subarray(0, 5).toString('ascii') !== '%PDF-') {

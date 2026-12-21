@@ -70,7 +70,7 @@ export function SpecialOffers() {
   if (!loading && offers.length === 0) return null
 
   return (
-    <section id="special-offers" className="border-b border-white/10 bg-[#09090d] py-14 sm:py-18" aria-labelledby="special-offers-heading">
+    <section className="border-b border-white/10 bg-[#09090d] py-14 sm:py-18" aria-labelledby="special-offers-heading">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <p className="font-mono-code text-xs font-semibold tracking-widest text-[#ff2e4c] uppercase">Flipkart finds</p>
         <h2 id="special-offers-heading" className="font-display mt-2 text-2xl font-bold text-white sm:text-4xl">Special game offers</h2>
