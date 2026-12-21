@@ -15,6 +15,7 @@ import { clearOrderRequestKey, readRecentBrazilianPurchase, saveOrderSession } f
 
 export const Route = createFileRoute('/')({
   component: SensiStoreHomepage,
+  headers: () => ({ 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' }),
 })
 
 type ActiveModalState =
