@@ -329,6 +329,7 @@ export async function ensureDeviceSensiSchema() {
     )`
     await sql`ALTER TABLE device_sensi_products ADD COLUMN IF NOT EXISTS file_content_type text`
     await sql`UPDATE device_sensi_products SET file_content_type = 'application/pdf' WHERE file_content_type IS NULL AND pdf_key IS NOT NULL`
+    await sql`UPDATE device_sensi_products SET image_key = NULL WHERE file_content_type IN ('image/png', 'image/jpeg', 'image/webp') AND image_key = pdf_key`
     await sql`CREATE INDEX IF NOT EXISTS device_sensi_products_live_search_idx ON device_sensi_products (is_available, updated_at DESC)`
   })()
   try { await deviceSensiSchemaReady } catch (error) { deviceSensiSchemaReady = undefined; throw error }
