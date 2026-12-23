@@ -14,6 +14,7 @@ import { clearOrderRequestKey, readRecentBrazilianPurchase, saveOrderSession } f
 
 const SpecialOffers = lazy(() => import('../components/SpecialOffers').then((module) => ({ default: module.SpecialOffers })))
 const SpecialSensi = lazy(() => import('../components/SpecialSensi').then((module) => ({ default: module.SpecialSensi })))
+const DeviceSensiCatalog = lazy(() => import('../components/DeviceSensiCatalog').then((module) => ({ default: module.DeviceSensiCatalog })))
 
 export const Route = createFileRoute('/')({
   component: SensiStoreHomepage,
@@ -69,6 +70,7 @@ function SensiStoreHomepage() {
           onSelectFeaturedPack={startBrazilianOrder}
           onSelectProduct={startPdfProductOrder}
         />
+        <DeferredSection id="device-sensi"><DeviceSensiCatalog /></DeferredSection>
         <DeferredSection><SpecialSensi /></DeferredSection>
         <DeferredSection id="special-offers"><SpecialOffers /></DeferredSection>
         <HowItWorks />

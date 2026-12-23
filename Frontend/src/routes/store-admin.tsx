@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { playAdminBell } from '../lib/adminBell'
 import { createFileRoute } from '@tanstack/react-router'
 import { createRealtimeClient } from '@neon/realtime/client'
-import { Archive, ArchiveRestore, BadgeCheck, Bell, Check, ChevronDown, CircleHelp, Clock3, Copy, CreditCard, ExternalLink, Eye, FileUp, FolderKanban, Gauge, LayoutDashboard, LoaderCircle, LockKeyhole, Menu, Package, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag, Store, Volume2, VolumeX, Wallet, X, Zap } from 'lucide-react'
+import { Archive, ArchiveRestore, BadgeCheck, Bell, Check, ChevronDown, CircleHelp, Clock3, Copy, CreditCard, ExternalLink, Eye, FileUp, FolderKanban, Gauge, LayoutDashboard, LoaderCircle, LockKeyhole, Menu, Package, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag, Smartphone, Store, Volume2, VolumeX, Wallet, X, Zap } from 'lucide-react'
 
 export const Route = createFileRoute('/store-admin')({ component: StoreAdminPage })
 
@@ -48,7 +48,7 @@ interface AdminStoreHours {
   manualMode: 'scheduled' | 'open' | 'closed'
 }
 
-type AdminSection = 'dashboard' | 'orders' | 'data' | 'special-sensi' | 'apk' | 'offers' | 'website' | 'earnings'
+type AdminSection = 'dashboard' | 'orders' | 'data' | 'special-sensi' | 'device-sensi' | 'apk' | 'offers' | 'website' | 'earnings'
 type OrderFilter = 'pending' | 'needs-proof' | 'uploaded' | 'all' | 'paid' | 'rejected'
 
 function OrderStatus({ status }: { status: AdminOrder['status'] }) {
@@ -172,6 +172,7 @@ function SpecialSensiEditor({ token }: { token: string }) {
   const [image, setImage] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+
   const product = products.find((item) => item.id === selectedId) ?? null
 
   useEffect(() => {
@@ -340,6 +341,123 @@ function SpecialSensiEditor({ token }: { token: string }) {
     </div>
     <label className="mt-4 flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-700"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show this product card on the store and allow orders</label>
     <div className="mt-4 flex flex-wrap items-center gap-3"><button type="submit" disabled={saving || !title.trim() || description.trim().length < 5} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-zinc-800 disabled:opacity-50">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}{draftId ? 'Create product' : 'Save product'}</button>{message ? <p role="status" className={`text-sm ${message.toLowerCase().includes('saved') ? 'text-emerald-700' : 'text-zinc-500'}`}>{message}</p> : null}</div>
+    </form>
+  </div>
+}
+
+interface AdminDeviceSensi {
+  id: string; title: string; device_name: string; description: string; search_terms: string
+  price_inr: number; is_available: boolean; has_pdf: boolean; has_image: boolean; file_name?: string | null; image_url: string
+}
+
+function DeviceSensiEditor({ token }: { token: string }) {
+  const [products, setProducts] = useState<AdminDeviceSensi[]>([])
+  const [selectedId, setSelectedId] = useState('')
+  const [draftId, setDraftId] = useState('')
+  const [title, setTitle] = useState('')
+  const [deviceName, setDeviceName] = useState('')
+  const [description, setDescription] = useState('')
+  const [searchTerms, setSearchTerms] = useState('')
+  const [price, setPrice] = useState('0')
+  const [available, setAvailable] = useState(false)
+  const [pdf, setPdf] = useState<File | null>(null)
+  const [image, setImage] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    if (!image) { setImagePreview(products.find((item) => item.id === selectedId)?.image_url ?? ''); return }
+    const preview = URL.createObjectURL(image)
+    setImagePreview(preview)
+    return () => URL.revokeObjectURL(preview)
+  }, [image, products, selectedId])
+
+  const load = async () => {
+    const response = await fetch('/api/admin/device-sensi', { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' })
+    const body = await response.json() as { products?: AdminDeviceSensi[]; error?: string }
+    if (!response.ok) throw new Error(body.error || 'Could not load device guides')
+    const values = body.products ?? []
+    setProducts(values)
+    if (!selectedId && values[0]) select(values[0])
+  }
+  useEffect(() => { void load().catch((reason) => setMessage(reason instanceof Error ? reason.message : 'Could not load device guides')) }, [token])
+
+  const select = (product: AdminDeviceSensi) => {
+    setSelectedId(product.id); setDraftId(''); setTitle(product.title); setDeviceName(product.device_name)
+    setDescription(product.description); setSearchTerms(product.search_terms); setPrice(String(product.price_inr))
+    setAvailable(product.is_available); setPdf(null); setImage(null); setMessage('')
+  }
+  const add = () => {
+    setSelectedId(''); setDraftId(`device-sensi-${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`)
+    setTitle('New Device Sensi'); setDeviceName(''); setDescription(''); setSearchTerms(''); setPrice('0')
+    setAvailable(false); setPdf(null); setImage(null); setMessage('Add the PDF and thumbnail, then publish the card.')
+  }
+
+  const upload = async (file: File, asset: 'pdf' | 'image', productId: string) => {
+    const contentType = file.type || (asset === 'pdf' ? 'application/pdf' : '')
+    const prepare = await fetch('/api/admin/special-sensi/upload', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ asset, contentType, size: file.size }) })
+    const ticket = await prepare.json() as { sessionId?: string; chunkSize?: number; error?: string }
+    if (!prepare.ok || !ticket.sessionId || !ticket.chunkSize) throw new Error(ticket.error || 'Could not start file upload')
+    try {
+      const count = Math.ceil(file.size / ticket.chunkSize)
+      for (let part = 1; part <= count; part++) {
+        const response = await fetch('/api/admin/special-sensi/upload-part', { method: 'PUT',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-special-sensi-session': ticket.sessionId, 'x-special-sensi-part': String(part) },
+          body: file.slice((part - 1) * ticket.chunkSize, part * ticket.chunkSize) })
+        if (!response.ok) { const body = await response.json().catch(() => null) as { error?: string } | null; throw new Error(body?.error || `Upload failed at part ${part}/${count}`) }
+      }
+      const response = await fetch('/api/admin/special-sensi/upload-complete', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: ticket.sessionId, asset, contentType, size: file.size, productId }) })
+      const body = await response.json() as { key?: string; error?: string }
+      if (!response.ok || !body.key) throw new Error(body.error || 'Could not finish file upload')
+      return body.key
+    } catch (error) {
+      void fetch('/api/admin/special-sensi/upload-abort', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: ticket.sessionId }) })
+      throw error
+    }
+  }
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setSaving(true); setMessage('')
+    try {
+      const id = draftId || selectedId
+      if (!id) throw new Error('Add or select a device guide first')
+      let pdfKey: string | undefined
+      let imageKey: string | undefined
+      if (pdf) { if (pdf.size > 10 * 1024 * 1024) throw new Error('PDF must be 10 MB or smaller'); setMessage('Uploading device PDF…'); pdfKey = await upload(pdf, 'pdf', id) }
+      if (image) { if (image.size > 3 * 1024 * 1024) throw new Error('Thumbnail must be 3 MB or smaller'); setMessage('Uploading card thumbnail…'); imageKey = await upload(image, 'image', id) }
+      setMessage('Saving device card…')
+      const response = await fetch('/api/admin/device-sensi', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ id, title, deviceName, description, searchTerms, priceInr: Number(price), isAvailable: available, pdfKey, imageKey }) })
+      const body = await response.json() as { product?: AdminDeviceSensi; error?: string }
+      if (!response.ok || !body.product) throw new Error(body.error || 'Could not save this device guide')
+      const saved = body.product
+      setProducts((current) => [saved, ...current.filter((item) => item.id !== saved.id)])
+      setSelectedId(saved.id); setDraftId(''); setPdf(null); setImage(null); setMessage('Device Sensi saved.')
+    } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Could not save the device guide') }
+    finally { setSaving(false) }
+  }
+
+  return <div className="admin-product-workspace mb-6">
+    <div className="admin-surface mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5"><div><p className="text-xs font-semibold uppercase tracking-wider text-sky-700">Separate device library</p><h2 className="font-display mt-1 text-xl font-bold">Device Sensi PDFs</h2><p className="mt-1 text-sm text-zinc-500">Each phone model gets a separate searchable card, thumbnail, PDF, price and availability switch.</p></div>
+      <button type="button" onClick={add} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-bold text-white hover:bg-zinc-800">＋ Add device</button></div>
+    <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{products.map((item) => <button key={item.id} type="button" onClick={() => select(item)} aria-pressed={!draftId && selectedId === item.id} className={`admin-surface rounded-xl p-3 text-left ${!draftId && selectedId === item.id ? 'ring-2 ring-sky-500' : ''}`}>
+      <span className="block truncate text-sm font-bold">{item.device_name}</span><span className="mt-1 block truncate text-xs text-slate-500">{item.title} · ₹{item.price_inr}</span><span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${item.is_available ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-500'}`}>{item.is_available ? 'Live' : 'Hidden'}</span>
+    </button>)}{draftId ? <div className="admin-surface rounded-xl p-3 ring-2 ring-sky-500"><span className="block text-sm font-bold">New device draft</span></div> : null}</div>
+    <form onSubmit={(event) => void save(event)} className="admin-surface rounded-2xl p-5 sm:p-6"><div className="grid gap-4 sm:grid-cols-2">
+      <label className="text-sm font-semibold">Card title<input required minLength={2} maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Redmi Note 13 Pro Sensi" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
+      <label className="text-sm font-semibold">Device model<input required minLength={2} maxLength={100} value={deviceName} onChange={(event) => setDeviceName(event.target.value)} placeholder="Redmi Note 13 Pro" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
+      <label className="text-sm font-semibold">Search aliases<input maxLength={500} value={searchTerms} onChange={(event) => setSearchTerms(event.target.value)} placeholder="Redmi, Note 13, Xiaomi" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
+      <label className="text-sm font-semibold">Price in rupees<input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
+      <label className="text-sm font-semibold sm:col-span-2">Description<textarea maxLength={1200} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What is included in this device guide?" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
+      <label className="text-xs font-semibold text-slate-700">Device sensitivity PDF · maximum 10 MB{products.find((item) => item.id === selectedId)?.has_pdf ? ' · PDF already uploaded' : ''}<input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-slate-200 px-2 py-2" /></label>
+      <div><label className="block text-xs font-semibold text-slate-700">Card thumbnail · maximum 3 MB{products.find((item) => item.id === selectedId)?.has_image ? ' · thumbnail already uploaded' : ''}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-slate-200 px-2 py-2" /></label>
+        {imagePreview ? <img src={imagePreview} alt="Device Sensi card thumbnail preview" className="mt-2 h-24 w-40 rounded-lg border border-slate-200 object-cover" /> : <p className="mt-2 text-xs text-slate-400">Upload a preview image for the customer card.</p>}</div>
+    </div><div className="mt-4 flex flex-wrap items-center gap-4"><label className="inline-flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show in device search</label>
+      <button type="submit" disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-700 px-4 text-sm font-bold text-white disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Save device guide</button></div>
+      {message ? <p role="status" className={`mt-3 text-sm ${message.endsWith('saved.') ? 'text-emerald-700' : 'text-slate-600'}`}>{message}</p> : null}
     </form>
   </div>
 }
@@ -1074,6 +1192,7 @@ function StoreAdminPage() {
     { id: 'orders', label: 'Orders', icon: ShoppingBag },
     { id: 'data', label: 'Store Data', icon: FolderKanban },
     { id: 'special-sensi', label: 'Special Sensi', icon: Settings2 },
+    { id: 'device-sensi', label: 'Device Sensi', icon: Smartphone },
     { id: 'apk', label: 'APK Product', icon: Package },
     { id: 'offers', label: 'Special Offers', icon: Zap },
     { id: 'website', label: 'Website Controls', icon: Gauge },
@@ -1168,6 +1287,7 @@ function StoreAdminPage() {
               </div>
             </div></> : null}
             {activeSection === 'special-sensi' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">DEVICE TUNED PACKS</p><h1>Special Sensi</h1><p>Manage special sensitivity products and their configurations.</p></div></div><SpecialSensiEditor token={token} /></> : null}
+            {activeSection === 'device-sensi' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">SEARCHABLE DEVICE LIBRARY</p><h1>Device Sensi PDFs</h1><p>Add one priced download card for every phone model you support.</p></div></div><DeviceSensiEditor token={token} /></> : null}
             {activeSection === 'apk' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">ANDROID DOWNLOADS</p><h1>APK Product</h1><p>Manage downloadable APK products, files and visibility.</p></div></div><ApkProductsAdmin products={products.filter((product) => product.kind === 'apk')} token={token} onSaved={(updated) => setProducts((current) => current.some((item) => item.id === updated.id) ? current.map((item) => item.id === updated.id ? updated : item) : [...current, updated])} /></> : null}
             {activeSection === 'offers' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">PROMOTIONS</p><h1>Special Offers</h1><p>Manage promotional products and special offers.</p></div></div><SpecialOffersAdmin token={token} /></> : null}
             {activeSection === 'earnings' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">REVENUE REPORTING</p><h1>Earnings</h1><p>Track your store’s approved orders and revenue.</p></div></div><div className="admin-earnings mb-6 space-y-4">

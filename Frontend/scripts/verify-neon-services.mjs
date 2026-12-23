@@ -39,6 +39,7 @@ const databaseName = new URL(process.env.DATABASE_URL).pathname.replace(/^\//, '
 let order
 let productImageKey
 const temporaryProductIds = []
+const temporaryDeviceSensiIds = []
 const temporaryProductFiles = []
 let client
 let subscription
@@ -98,6 +99,32 @@ try {
   }
   console.log('PASS Multi-product catalog: APK creation and a second Special Sensi PDF/image reached the correct admin and customer listings.')
 
+  const { getDeviceSensiProducts, saveDeviceSensiProduct } = await import('../src/server/orders.ts')
+  const deviceId = `device-sensi-${randomBytes(8).toString('hex')}`
+  const devicePdf = Buffer.from('%PDF-1.4\n% Device Sensi verification\n%%EOF\n')
+  const devicePdfTicket = await createSpecialSensiUpload({ asset: 'pdf', contentType: 'application/pdf', size: devicePdf.byteLength })
+  await uploadSpecialSensiChunk(devicePdfTicket.sessionId, 1, devicePdf)
+  const devicePdfKey = await finishSpecialSensiUpload({ sessionId: devicePdfTicket.sessionId, asset: 'pdf', contentType: 'application/pdf', size: devicePdf.byteLength, productId: deviceId })
+  temporaryProductFiles.push({ productId: deviceId, key: devicePdfKey, kind: 'pdf' })
+  const deviceImageTicket = await createSpecialSensiUpload({ asset: 'image', contentType: 'image/png', size: sampleSpecialImage.byteLength })
+  await uploadSpecialSensiChunk(deviceImageTicket.sessionId, 1, sampleSpecialImage)
+  const deviceImageKey = await finishSpecialSensiUpload({ sessionId: deviceImageTicket.sessionId, asset: 'image', contentType: 'image/png', size: sampleSpecialImage.byteLength, productId: deviceId })
+  temporaryProductFiles.push({ productId: deviceId, key: deviceImageKey, kind: 'image' })
+  const deviceProduct = await saveDeviceSensiProduct({ id: deviceId, title: 'Verification Redmi Note Guide', deviceName: 'Redmi Note 13 Pro',
+    description: 'Temporary device search and PDF order verification.', searchTerms: 'redmi note xiaomi 6gb', priceInr: 0, isAvailable: true, pdfKey: devicePdfKey, imageKey: deviceImageKey })
+  temporaryDeviceSensiIds.push(deviceId)
+  const [deviceAdminList, devicePublicList] = await Promise.all([getDeviceSensiProducts(true), getDeviceSensiProducts()])
+  if (!deviceProduct?.has_pdf || !deviceProduct?.has_image || !deviceAdminList.some((item) => item.id === deviceId)
+    || !devicePublicList.some((item) => item.id === deviceId && String(item.search_terms).includes('xiaomi'))) {
+    throw new Error('Device Sensi card, search metadata, image, PDF, or visibility did not save correctly')
+  }
+  const deviceImage = await getProductImageStream(deviceId, deviceImageKey)
+  const deviceImageBytes = Buffer.from(await new Response(deviceImage.stream).arrayBuffer())
+  if (deviceImage.contentType !== 'image/png' || deviceImageBytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new Error('Device Sensi thumbnail did not stream correctly')
+  }
+  console.log('PASS Device Sensi catalog: separate searchable device PDF, thumbnail, price, and live state saved in Neon.')
+
   const { getProductPdfStream, isBrazilianPdfAvailable } = await import('../src/server/storage.ts')
   const pdfAvailable = await isBrazilianPdfAvailable()
   if (!pdfAvailable) throw new Error('The private Brazilian PDF is not reachable in Object Storage')
@@ -151,6 +178,13 @@ try {
   if (pdfDownload.status !== 200 || !pdfDownload.headers.get('content-disposition')?.includes('attachment') || pdfHeader !== '%PDF-') {
     throw new Error('Approved PDF download did not stream an attachment')
   }
+  await sql`UPDATE sensi_orders SET product = ${deviceId}, product_title = 'Verification Redmi Note Guide', pdf_key = ${devicePdfKey},
+    file_content_type = 'application/pdf', file_name = 'redmi-note-sensi.pdf', amount_inr = 0 WHERE id = ${order.id}`
+  const deviceDownload = await downloadResponse(order.id, order.accessToken)
+  const deviceBytes = Buffer.from(await deviceDownload.arrayBuffer())
+  if (deviceDownload.status !== 200 || !deviceDownload.headers.get('content-disposition')?.includes('redmi-note-sensi.pdf')
+    || !deviceBytes.equals(devicePdf)) throw new Error('Device Sensi order did not deliver its matching PDF')
+  console.log('PASS Device Sensi order: test customer order downloaded its matching PDF through the normal delivery route.')
   const sampleApk = Buffer.from('504b03040000000000000000', 'hex')
   const apkType = 'application/vnd.android.package-archive'
   const apkTicket = await createSpecialSensiUpload({ asset: 'apk', contentType: apkType, size: sampleApk.length })
@@ -170,6 +204,9 @@ try {
   if (order?.id) await sql`DELETE FROM sensi_orders WHERE id = ${order.id}`.catch(() => undefined)
   for (const productId of temporaryProductIds) {
     await sql`DELETE FROM sensi_products WHERE id = ${productId}`.catch(() => undefined)
+  }
+  for (const productId of temporaryDeviceSensiIds) {
+    await sql`DELETE FROM device_sensi_products WHERE id = ${productId}`.catch(() => undefined)
   }
   if (productImageKey) {
     const { deleteProductImage } = await import('../src/server/storage.ts')

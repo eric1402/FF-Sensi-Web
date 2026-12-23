@@ -60,6 +60,7 @@ export const GENERATOR_PRICE_INR = 30
 export const NAV_LINKS = [
   { label: 'Guides', to: '/' as const, hash: 'catalog' },
   { label: 'Device Sensi', to: '/generator' as const, hash: undefined },
+  { label: 'Find My Device', to: '/' as const, hash: 'device-sensi' },
   { label: 'How It Works', to: '/' as const, hash: 'how-it-works' },
   { label: 'FAQ', to: '/' as const, hash: 'faq' },
 ]

@@ -110,7 +110,7 @@ export async function finishSpecialSensiUpload(input: {
   validateSpecialSensiUpload(input)
   if (!SPECIAL_SENSI_SESSION_PATTERN.test(input.sessionId)) throw new Error('Invalid secure upload session')
   const productId = input.productId ?? 'special-sensi'
-  if ((input.asset === 'pdf' || input.asset === 'image') && !/^(special-sensi|special-[a-f0-9]{16})$/.test(productId)) throw new Error('Invalid Special Sensi product ID')
+  if ((input.asset === 'pdf' || input.asset === 'image') && !/^(special-sensi|special-[a-f0-9]{16}|device-sensi-[a-f0-9]{16})$/.test(productId)) throw new Error('Invalid Special Sensi product ID')
   const partCount = Math.ceil(input.size / SPECIAL_SENSI_CHUNK_SIZE)
   if (input.asset === 'apk') {
     if (!input.productId || !/^[a-z0-9-]{2,48}$/.test(input.productId)) throw new Error('Choose the APK product to update')
@@ -187,10 +187,11 @@ export async function cancelSpecialSensiUpload(sessionId: string) {
 }
 
 export async function verifySpecialSensiUpload(key: string, asset: 'pdf' | 'image', maxSize: number, productId = 'special-sensi') {
+  const deviceProduct = /^device-sensi-[a-f0-9]{16}$/.test(productId)
   const legacyImage = productId === 'special-sensi' && /^products\/special-sensi\/[a-f0-9-]+\.(png|jpg|webp)$/.test(key)
   const productImage = new RegExp(`^products/catalog/${productId}/image-[a-f0-9-]+\\.(png|jpg|webp)$`).test(key)
   const keyValid = asset === 'pdf'
-    ? /^products\/catalog\/special-sensi\/[a-f0-9-]+\.pdf$/.test(key)
+    ? deviceProduct ? new RegExp(`^products/catalog/${productId}/[a-f0-9-]+\\.pdf$`).test(key) : /^products\/catalog\/special-sensi\/[a-f0-9-]+\.pdf$/.test(key)
     : legacyImage || productImage
   if (!keyValid) throw new Error(`Invalid Sensi ${asset} upload key`)
   const head = await storageClient().send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }))
