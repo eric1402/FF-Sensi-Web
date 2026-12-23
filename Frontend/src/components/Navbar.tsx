@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Menu, SlidersHorizontal, X } from 'lucide-react'
+import { Menu, Search, SlidersHorizontal, X } from 'lucide-react'
 import { NAV_LINKS } from '../data/sensistore'
 import { useStorePrices } from '../lib/useStorePrices'
 
@@ -41,8 +41,11 @@ export function Navbar() {
               key={link.label}
               to={link.to}
               hash={link.hash}
-              className="text-sm font-medium text-zinc-300 transition-colors hover:text-white"
+              className={link.hash === 'device-sensi'
+                ? 'inline-flex items-center gap-2 rounded-full border border-sky-400/40 bg-sky-400/10 px-3 py-2 text-sm font-semibold text-sky-100 shadow-[0_0_18px_rgba(56,189,248,0.10)] transition-colors hover:border-sky-300/70 hover:bg-sky-400/20 hover:text-white'
+                : 'text-sm font-medium text-zinc-300 transition-colors hover:text-white'}
             >
+              {link.hash === 'device-sensi' ? <Search className="h-4 w-4 text-sky-300" aria-hidden="true" /> : null}
               {link.label}
             </Link>
           ))}
@@ -96,8 +99,11 @@ export function Navbar() {
                 to={link.to}
                 hash={link.hash}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-3 py-2.5 text-base font-medium text-zinc-200 transition-colors hover:bg-white/5 hover:text-white"
+                className={link.hash === 'device-sensi'
+                  ? 'flex items-center gap-2 rounded-xl border border-sky-400/40 bg-sky-400/10 px-3 py-3 text-base font-semibold text-sky-100 transition-colors hover:border-sky-300/70 hover:bg-sky-400/20 hover:text-white'
+                  : 'rounded-lg px-3 py-2.5 text-base font-medium text-zinc-200 transition-colors hover:bg-white/5 hover:text-white'}
               >
+                {link.hash === 'device-sensi' ? <Search className="h-5 w-5 text-sky-300" aria-hidden="true" /> : null}
                 {link.label}
               </Link>
             ))}
