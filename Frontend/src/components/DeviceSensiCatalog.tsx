@@ -16,12 +16,19 @@ export function DeviceSensiCatalog() {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    const syncQuery = () => setQuery(new URLSearchParams(window.location.search).get('deviceSearch') ?? '')
+    syncQuery()
+    window.addEventListener('sensistore:device-search', syncQuery)
+    return () => window.removeEventListener('sensistore:device-search', syncQuery)
+  }, [])
+
+  useEffect(() => {
     void fetch('/api/device-sensi').then(async (response) => {
       if (!response.ok) return
       const body = await response.json() as { products?: DeviceSensiProduct[] }
       setProducts(body.products ?? [])
     }).catch(() => undefined)
-  })
+  }, [])
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()

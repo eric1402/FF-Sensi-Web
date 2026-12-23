@@ -171,3 +171,47 @@ export async function generateDeviceSensi(profile: DeviceProfileInput) {
     generatedAt: new Date().toISOString(),
   }
 }
+
+export async function generateDeviceSensiCardCopy(deviceName: string) {
+  const cleanName = deviceName.trim().replace(/\s+/g, ' ').slice(0, 100)
+  const fallback = {
+    title: `${cleanName} Device Sensi`,
+    description: `A device-specific Free Fire MAX sensitivity guide for ${cleanName}. Download the guide and apply the settings manually in game.`,
+    searchTerms: cleanName,
+  }
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey || cleanName.length < 2) return fallback
+  try {
+    const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: 'Write concise, factual storefront metadata for a manually applied Free Fire MAX device sensitivity guide. Do not claim official endorsement, guaranteed performance, or tested settings. Use only the supplied phone name and make sensible search aliases from its words. Return valid JSON.' }] },
+        contents: [{ role: 'user', parts: [{ text: `Create metadata for a downloadable sensitivity guide made for this exact device: ${cleanName}. Return title (2 to 80 characters), description (one short sentence, 40 to 220 characters), and searchTerms (comma-separated brand, exact model, and common model words, up to 300 characters).` }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: { title: { type: 'STRING' }, description: { type: 'STRING' }, searchTerms: { type: 'STRING' } },
+            required: ['title', 'description', 'searchTerms'],
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!response.ok) return fallback
+    const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+    const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('')
+    if (!text) return fallback
+    const result = JSON.parse(text) as Record<string, unknown>
+    const title = typeof result.title === 'string' ? result.title.trim().slice(0, 100) : ''
+    const description = typeof result.description === 'string' ? result.description.trim().slice(0, 1200) : ''
+    const searchTerms = typeof result.searchTerms === 'string' ? result.searchTerms.trim().slice(0, 500) : ''
+    if (title.length < 2 || description.length < 2 || searchTerms.length < 2) return fallback
+    return { title, description, searchTerms }
+  } catch {
+    return fallback
+  }
+}

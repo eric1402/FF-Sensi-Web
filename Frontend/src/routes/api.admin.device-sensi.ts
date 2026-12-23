@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { getDeviceSensiProducts, isAdminRequest, saveDeviceSensiProduct } from '../server/orders'
+import { generateDeviceSensiCardCopy } from '../server/generator'
 
 export const Route = createFileRoute('/api/admin/device-sensi')({
   server: { handlers: {
@@ -12,14 +13,13 @@ export const Route = createFileRoute('/api/admin/device-sensi')({
       if (!isAdminRequest(request)) return Response.json({ error: 'Not authorized' }, { status: 401 })
       try {
         const body = await request.json() as Record<string, unknown>
-        if (typeof body.id !== 'string' || typeof body.title !== 'string' || typeof body.deviceName !== 'string'
-          || typeof body.description !== 'string' || typeof body.searchTerms !== 'string'
+        if (typeof body.id !== 'string' || typeof body.deviceName !== 'string'
           || typeof body.priceInr !== 'number' || typeof body.isAvailable !== 'boolean') {
           return Response.json({ error: 'Enter the device card details and upload its files' }, { status: 400 })
         }
+        const copy = await generateDeviceSensiCardCopy(body.deviceName)
         const product = await saveDeviceSensiProduct({
-          id: body.id, title: body.title, deviceName: body.deviceName, description: body.description,
-          searchTerms: body.searchTerms, priceInr: body.priceInr, isAvailable: body.isAvailable,
+          id: body.id, ...copy, deviceName: body.deviceName, priceInr: body.priceInr, isAvailable: body.isAvailable,
           ...(typeof body.fileKey === 'string' ? { fileKey: body.fileKey } : typeof body.pdfKey === 'string' ? { fileKey: body.pdfKey } : {}),
           ...(typeof body.fileContentType === 'string' ? { fileContentType: body.fileContentType } : {}),
           ...(typeof body.imageKey === 'string' ? { imageKey: body.imageKey } : {}),

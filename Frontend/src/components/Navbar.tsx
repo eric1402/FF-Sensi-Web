@@ -7,6 +7,25 @@ import { useStorePrices } from '../lib/useStorePrices'
 export function Navbar() {
   const prices = useStorePrices()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [deviceQuery, setDeviceQuery] = useState('')
+
+  useEffect(() => {
+    setDeviceQuery(new URLSearchParams(window.location.search).get('deviceSearch') ?? '')
+  }, [])
+
+  const searchDevice = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const url = new URL('/', window.location.origin)
+    url.hash = 'device-sensi'
+    if (deviceQuery.trim()) url.searchParams.set('deviceSearch', deviceQuery.trim())
+    if (window.location.pathname !== '/') {
+      window.location.assign(url.toString())
+      return
+    }
+    window.history.replaceState(window.history.state, '', url)
+    window.dispatchEvent(new Event('sensistore:device-search'))
+    document.getElementById('device-sensi')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   useEffect(() => {
     if (!mobileOpen) return
@@ -24,7 +43,7 @@ export function Navbar() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Link
           to="/"
-          className="flex items-baseline gap-2 rounded-md py-1 text-left no-underline"
+          className="flex shrink-0 items-baseline gap-2 rounded-md py-1 text-left no-underline"
           aria-label="SensiStore home"
         >
           <span className="font-display text-xl font-bold tracking-tight text-white sm:text-2xl">
@@ -34,6 +53,18 @@ export function Navbar() {
             FF MAX PDF
           </span>
         </Link>
+
+        <form onSubmit={searchDevice} role="search" className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-400/[.07] px-2.5 text-zinc-300 shadow-[0_0_18px_rgba(56,189,248,0.08)] md:hidden">
+          <Search className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+          <input
+            aria-label="Search your device Sensi"
+            type="search"
+            value={deviceQuery}
+            onChange={(event) => setDeviceQuery(event.target.value)}
+            placeholder="Search device"
+            className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-zinc-400"
+          />
+        </form>
 
         <nav className="hidden items-center gap-6 md:flex" aria-label="Primary">
           {NAV_LINKS.map((link) => (
