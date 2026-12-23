@@ -347,7 +347,7 @@ function SpecialSensiEditor({ token }: { token: string }) {
 
 interface AdminDeviceSensi {
   id: string; title: string; device_name: string; description: string; search_terms: string
-  price_inr: number; is_available: boolean; has_pdf: boolean; has_image: boolean; file_name?: string | null; image_url: string
+  price_inr: number; is_available: boolean; has_file: boolean; file_content_type?: string | null; has_image: boolean; file_name?: string | null; image_url: string
 }
 
 function DeviceSensiEditor({ token }: { token: string }) {
@@ -360,7 +360,7 @@ function DeviceSensiEditor({ token }: { token: string }) {
   const [searchTerms, setSearchTerms] = useState('')
   const [price, setPrice] = useState('0')
   const [available, setAvailable] = useState(false)
-  const [pdf, setPdf] = useState<File | null>(null)
+  const [downloadFile, setDownloadFile] = useState<File | null>(null)
   const [image, setImage] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState('')
   const [saving, setSaving] = useState(false)
@@ -386,16 +386,17 @@ function DeviceSensiEditor({ token }: { token: string }) {
   const select = (product: AdminDeviceSensi) => {
     setSelectedId(product.id); setDraftId(''); setTitle(product.title); setDeviceName(product.device_name)
     setDescription(product.description); setSearchTerms(product.search_terms); setPrice(String(product.price_inr))
-    setAvailable(product.is_available); setPdf(null); setImage(null); setMessage('')
+    setAvailable(product.is_available); setDownloadFile(null); setImage(null); setMessage('')
   }
   const add = () => {
     setSelectedId(''); setDraftId(`device-sensi-${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`)
     setTitle('New Device Sensi'); setDeviceName(''); setDescription(''); setSearchTerms(''); setPrice('0')
-    setAvailable(false); setPdf(null); setImage(null); setMessage('Add the PDF and thumbnail, then publish the card.')
+    setAvailable(false); setDownloadFile(null); setImage(null); setMessage('Add a PDF or image to deliver, plus the card thumbnail.')
   }
 
   const upload = async (file: File, asset: 'pdf' | 'image', productId: string) => {
-    const contentType = file.type || (asset === 'pdf' ? 'application/pdf' : '')
+    const lowerName = file.name.toLowerCase()
+    const contentType = file.type || (asset === 'pdf' || lowerName.endsWith('.pdf') ? 'application/pdf' : lowerName.endsWith('.png') ? 'image/png' : lowerName.endsWith('.webp') ? 'image/webp' : lowerName.match(/\.(jpe?g)$/) ? 'image/jpeg' : '')
     const prepare = await fetch('/api/admin/special-sensi/upload', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ asset, contentType, size: file.size }) })
     const ticket = await prepare.json() as { sessionId?: string; chunkSize?: number; error?: string }
@@ -424,27 +425,36 @@ function DeviceSensiEditor({ token }: { token: string }) {
     try {
       const id = draftId || selectedId
       if (!id) throw new Error('Add or select a device guide first')
-      let pdfKey: string | undefined
+      let fileKey: string | undefined
+      let fileContentType: string | undefined
       let imageKey: string | undefined
-      if (pdf) { if (pdf.size > 10 * 1024 * 1024) throw new Error('PDF must be 10 MB or smaller'); setMessage('Uploading device PDF…'); pdfKey = await upload(pdf, 'pdf', id) }
+      if (downloadFile) {
+        const isPdf = downloadFile.type === 'application/pdf' || downloadFile.name.toLowerCase().endsWith('.pdf')
+        if (isPdf && downloadFile.size > 10 * 1024 * 1024) throw new Error('PDF must be 10 MB or smaller')
+        if (!isPdf && downloadFile.size > 3 * 1024 * 1024) throw new Error('Image download must be 3 MB or smaller')
+        fileContentType = isPdf ? 'application/pdf' : downloadFile.type || (downloadFile.name.toLowerCase().endsWith('.png') ? 'image/png' : downloadFile.name.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/jpeg')
+        if (!isPdf && !['image/png', 'image/jpeg', 'image/webp'].includes(fileContentType)) throw new Error('Choose a PDF or PNG, JPEG, or WebP image')
+        setMessage(isPdf ? 'Uploading device PDF…' : 'Uploading image download…')
+        fileKey = await upload(downloadFile, isPdf ? 'pdf' : 'image', id)
+      }
       if (image) { if (image.size > 3 * 1024 * 1024) throw new Error('Thumbnail must be 3 MB or smaller'); setMessage('Uploading card thumbnail…'); imageKey = await upload(image, 'image', id) }
       setMessage('Saving device card…')
       const response = await fetch('/api/admin/device-sensi', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ id, title, deviceName, description, searchTerms, priceInr: Number(price), isAvailable: available, pdfKey, imageKey }) })
+        body: JSON.stringify({ id, title, deviceName, description, searchTerms, priceInr: Number(price), isAvailable: available, fileKey, fileContentType, imageKey }) })
       const body = await response.json() as { product?: AdminDeviceSensi; error?: string }
       if (!response.ok || !body.product) throw new Error(body.error || 'Could not save this device guide')
       const saved = body.product
       setProducts((current) => [saved, ...current.filter((item) => item.id !== saved.id)])
-      setSelectedId(saved.id); setDraftId(''); setPdf(null); setImage(null); setMessage('Device Sensi saved.')
+      setSelectedId(saved.id); setDraftId(''); setDownloadFile(null); setImage(null); setMessage('Device Sensi saved.')
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Could not save the device guide') }
     finally { setSaving(false) }
   }
 
   return <div className="admin-product-workspace mb-6">
-    <div className="admin-surface mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5"><div><p className="text-xs font-semibold uppercase tracking-wider text-sky-700">Separate device library</p><h2 className="font-display mt-1 text-xl font-bold">Device Sensi PDFs</h2><p className="mt-1 text-sm text-zinc-500">Each phone model gets a separate searchable card, thumbnail, PDF, price and availability switch.</p></div>
+      <div className="admin-surface mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5"><div><p className="text-xs font-semibold uppercase tracking-wider text-sky-700">Separate device library</p><h2 className="font-display mt-1 text-xl font-bold">Device Sensi Downloads</h2><p className="mt-1 text-sm text-zinc-500">Each phone model gets a searchable card, thumbnail, PDF or image download, price and availability switch.</p></div>
       <button type="button" onClick={add} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-bold text-white hover:bg-zinc-800">＋ Add device</button></div>
     <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{products.map((item) => <button key={item.id} type="button" onClick={() => select(item)} aria-pressed={!draftId && selectedId === item.id} className={`admin-surface rounded-xl p-3 text-left ${!draftId && selectedId === item.id ? 'ring-2 ring-sky-500' : ''}`}>
-      <span className="block truncate text-sm font-bold">{item.device_name}</span><span className="mt-1 block truncate text-xs text-slate-500">{item.title} · ₹{item.price_inr}</span><span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${item.is_available ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-500'}`}>{item.is_available ? 'Live' : 'Hidden'}</span>
+      <span className="block truncate text-sm font-bold">{item.device_name}</span><span className="mt-1 block truncate text-xs text-slate-500">{item.title} · ₹{item.price_inr} · {item.file_content_type === 'application/pdf' ? 'PDF' : item.has_file ? 'Image' : 'No file'}</span><span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${item.is_available ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-100 text-zinc-500'}`}>{item.is_available ? 'Live' : 'Hidden'}</span>
     </button>)}{draftId ? <div className="admin-surface rounded-xl p-3 ring-2 ring-sky-500"><span className="block text-sm font-bold">New device draft</span></div> : null}</div>
     <form onSubmit={(event) => void save(event)} className="admin-surface rounded-2xl p-5 sm:p-6"><div className="grid gap-4 sm:grid-cols-2">
       <label className="text-sm font-semibold">Card title<input required minLength={2} maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Redmi Note 13 Pro Sensi" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
@@ -452,7 +462,7 @@ function DeviceSensiEditor({ token }: { token: string }) {
       <label className="text-sm font-semibold">Search aliases<input maxLength={500} value={searchTerms} onChange={(event) => setSearchTerms(event.target.value)} placeholder="Redmi, Note 13, Xiaomi" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
       <label className="text-sm font-semibold">Price in rupees<input type="number" min="0" step="1" required value={price} onChange={(event) => setPrice(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
       <label className="text-sm font-semibold sm:col-span-2">Description<textarea maxLength={1200} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What is included in this device guide?" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" /></label>
-      <label className="text-xs font-semibold text-slate-700">Device sensitivity PDF · maximum 10 MB{products.find((item) => item.id === selectedId)?.has_pdf ? ' · PDF already uploaded' : ''}<input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-slate-200 px-2 py-2" /></label>
+      <label className="text-xs font-semibold text-slate-700">Customer download · PDF up to 10 MB or image up to 3 MB{products.find((item) => item.id === selectedId)?.has_file ? ` · Current: ${products.find((item) => item.id === selectedId)?.file_content_type === 'application/pdf' ? 'PDF' : 'Image'}` : ''}<input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={(event) => setDownloadFile(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-slate-200 px-2 py-2" /></label>
       <div><label className="block text-xs font-semibold text-slate-700">Card thumbnail · maximum 3 MB{products.find((item) => item.id === selectedId)?.has_image ? ' · thumbnail already uploaded' : ''}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} className="mt-1 block w-full rounded-lg border border-slate-200 px-2 py-2" /></label>
         {imagePreview ? <img src={imagePreview} alt="Device Sensi card thumbnail preview" className="mt-2 h-24 w-40 rounded-lg border border-slate-200 object-cover" /> : <p className="mt-2 text-xs text-slate-400">Upload a preview image for the customer card.</p>}</div>
     </div><div className="mt-4 flex flex-wrap items-center gap-4"><label className="inline-flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />Show in device search</label>
@@ -1010,10 +1020,6 @@ function StoreAdminPage() {
   }, [notice])
 
   const review = async (id: string, action: 'approve' | 'reject') => {
-    if (action === 'reject') {
-      const order = orders.find((item) => item.id === id)
-      if (!window.confirm(`Are you sure you want to reject this order${order ? ` for ${order.product_title || order.product} · ₹${order.amount_inr}` : ''}?`)) return
-    }
     setUpdating(id)
     setError('')
     try {
@@ -1287,7 +1293,7 @@ function StoreAdminPage() {
               </div>
             </div></> : null}
             {activeSection === 'special-sensi' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">DEVICE TUNED PACKS</p><h1>Special Sensi</h1><p>Manage special sensitivity products and their configurations.</p></div></div><SpecialSensiEditor token={token} /></> : null}
-            {activeSection === 'device-sensi' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">SEARCHABLE DEVICE LIBRARY</p><h1>Device Sensi PDFs</h1><p>Add one priced download card for every phone model you support.</p></div></div><DeviceSensiEditor token={token} /></> : null}
+            {activeSection === 'device-sensi' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">SEARCHABLE DEVICE LIBRARY</p><h1>Device Sensi Downloads</h1><p>Add one priced PDF or image download card for every phone model you support.</p></div></div><DeviceSensiEditor token={token} /></> : null}
             {activeSection === 'apk' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">ANDROID DOWNLOADS</p><h1>APK Product</h1><p>Manage downloadable APK products, files and visibility.</p></div></div><ApkProductsAdmin products={products.filter((product) => product.kind === 'apk')} token={token} onSaved={(updated) => setProducts((current) => current.some((item) => item.id === updated.id) ? current.map((item) => item.id === updated.id ? updated : item) : [...current, updated])} /></> : null}
             {activeSection === 'offers' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">PROMOTIONS</p><h1>Special Offers</h1><p>Manage promotional products and special offers.</p></div></div><SpecialOffersAdmin token={token} /></> : null}
             {activeSection === 'earnings' ? <><div className="admin-page-heading"><div><p className="admin-eyebrow">REVENUE REPORTING</p><h1>Earnings</h1><p>Track your store’s approved orders and revenue.</p></div></div><div className="admin-earnings mb-6 space-y-4">

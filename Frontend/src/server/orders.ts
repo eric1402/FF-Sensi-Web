@@ -259,7 +259,7 @@ export async function createOrder(input: {
     isSpecialOffer
       ? sql`SELECT id, title, platform_fee_inr AS price_inr, 0 AS minimum_price_inr, is_available, NULL AS pdf_key, product_url AS redirect_url, 'offer' AS kind FROM store_special_offers WHERE id = ${input.product}`
       : isDeviceSensi
-        ? sql`SELECT id, title, price_inr, 0 AS minimum_price_inr, is_available, pdf_key, 'application/pdf' AS file_content_type, file_name, NULL AS redirect_url, 'pdf' AS kind FROM device_sensi_products WHERE id = ${input.product}`
+        ? sql`SELECT id, title, price_inr, 0 AS minimum_price_inr, is_available, pdf_key, COALESCE(file_content_type, 'application/pdf') AS file_content_type, file_name, NULL AS redirect_url, 'pdf' AS kind FROM device_sensi_products WHERE id = ${input.product}`
         : sql`SELECT id, title, price_inr, minimum_price_inr, is_available, pdf_key, file_content_type, file_name, NULL AS redirect_url, kind FROM sensi_products WHERE id = ${input.product}`,
   ])
   const storeHoursStatus = getStoreHoursStatus(new Date(), storeHours)
@@ -321,11 +321,14 @@ export async function ensureDeviceSensiSchema() {
       price_inr integer NOT NULL DEFAULT 0,
       is_available boolean NOT NULL DEFAULT false,
       pdf_key text,
+      file_content_type text,
       image_key text,
       file_name text,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now()
     )`
+    await sql`ALTER TABLE device_sensi_products ADD COLUMN IF NOT EXISTS file_content_type text`
+    await sql`UPDATE device_sensi_products SET file_content_type = 'application/pdf' WHERE file_content_type IS NULL AND pdf_key IS NOT NULL`
     await sql`CREATE INDEX IF NOT EXISTS device_sensi_products_live_search_idx ON device_sensi_products (is_available, updated_at DESC)`
   })()
   try { await deviceSensiSchemaReady } catch (error) { deviceSensiSchemaReady = undefined; throw error }
@@ -335,9 +338,10 @@ export async function getDeviceSensiProducts(admin = false) {
   await ensureDeviceSensiSchema()
   const products = admin
     ? await database()`SELECT id, title, description, device_name, search_terms, price_inr, is_available, updated_at,
-        (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image, file_name, image_key
+        (pdf_key IS NOT NULL) AS has_file, file_content_type, (image_key IS NOT NULL) AS has_image, file_name, image_key
         FROM device_sensi_products ORDER BY updated_at DESC LIMIT 200`
-    : await database()`SELECT id, title, description, device_name, search_terms, price_inr, image_key, file_name, updated_at
+    : await database()`SELECT id, title, description, device_name, search_terms, price_inr, image_key, file_name,
+        COALESCE(file_content_type, 'application/pdf') AS file_content_type, updated_at
         FROM device_sensi_products WHERE is_available = true AND pdf_key IS NOT NULL
         ORDER BY updated_at DESC LIMIT 200`
   return products.map((product) => ({
@@ -355,7 +359,7 @@ export async function getDeviceSensiImageKey(id: string) {
 
 export async function saveDeviceSensiProduct(input: {
   id: string; title: string; deviceName: string; description: string; searchTerms: string;
-  priceInr: number; isAvailable: boolean; pdfKey?: string; imageKey?: string
+  priceInr: number; isAvailable: boolean; fileKey?: string; fileContentType?: string; imageKey?: string
 }) {
   const id = input.id.trim()
   if (!/^device-sensi-[a-f0-9]{16}$/.test(id)) throw new Error('Invalid device Sensi product ID')
@@ -369,23 +373,27 @@ export async function saveDeviceSensiProduct(input: {
   if (!Number.isSafeInteger(input.priceInr) || input.priceInr < 0 || input.priceInr > 2147483647) throw new Error('Price must be a whole number from ₹0 to ₹2,147,483,647')
   await ensureDeviceSensiSchema()
   const sql = database()
-  const [current] = await sql`SELECT pdf_key, image_key, file_name FROM device_sensi_products WHERE id = ${id}`
-  const pdfKey = input.pdfKey ?? current?.pdf_key as string | null
+  const [current] = await sql`SELECT pdf_key, file_content_type, image_key, file_name FROM device_sensi_products WHERE id = ${id}`
+  const pdfKey = input.fileKey ?? current?.pdf_key as string | null
+  const fileContentType = input.fileContentType ?? current?.file_content_type ?? (pdfKey ? 'application/pdf' : null)
   const imageKey = input.imageKey ?? current?.image_key as string | null
-  const fileName = input.pdfKey ? input.pdfKey.split('/').pop() : current?.file_name ?? null
-  if (input.pdfKey) await verifyProductFile(id, input.pdfKey, 'pdf')
+  const fileName = input.fileKey ? input.fileKey.split('/').pop() : current?.file_name ?? null
+  if (input.fileKey && fileContentType === 'application/pdf') await verifyProductFile(id, input.fileKey, 'pdf')
+  else if (input.fileKey && fileContentType && ['image/png', 'image/jpeg', 'image/webp'].includes(fileContentType)) {
+    await verifySpecialSensiUpload(input.fileKey, 'image', 3 * 1024 * 1024, id)
+  } else if (input.fileKey) throw new Error('Upload a valid PDF or PNG, JPEG, or WebP image')
   if (input.imageKey) await verifySpecialSensiUpload(input.imageKey, 'image', 3 * 1024 * 1024, id)
-  if (input.isAvailable && !pdfKey) throw new Error('Upload a PDF before making this device card live')
+  if (input.isAvailable && !pdfKey) throw new Error('Upload a PDF or image before making this device card live')
   if (input.isAvailable && !imageKey) throw new Error('Upload a thumbnail before making this device card live')
   const [saved] = current
     ? await sql`UPDATE device_sensi_products SET title = ${title}, device_name = ${deviceName}, description = ${description},
         search_terms = ${searchTerms}, price_inr = ${input.priceInr}, is_available = ${input.isAvailable},
-        pdf_key = ${pdfKey}, image_key = ${imageKey}, file_name = ${fileName},
+        pdf_key = ${pdfKey}, file_content_type = ${fileContentType}, image_key = ${imageKey}, file_name = ${fileName},
         updated_at = now() WHERE id = ${id}
-        RETURNING id, title, description, device_name, search_terms, price_inr, is_available, updated_at, (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image, file_name, image_key`
-    : await sql`INSERT INTO device_sensi_products (id, title, device_name, description, search_terms, price_inr, is_available, pdf_key, image_key, file_name)
-        VALUES (${id}, ${title}, ${deviceName}, ${description}, ${searchTerms}, ${input.priceInr}, ${input.isAvailable}, ${pdfKey}, ${imageKey}, ${pdfKey?.split('/').pop() ?? null})
-        RETURNING id, title, description, device_name, search_terms, price_inr, is_available, updated_at, (pdf_key IS NOT NULL) AS has_pdf, (image_key IS NOT NULL) AS has_image, file_name, image_key`
+        RETURNING id, title, description, device_name, search_terms, price_inr, is_available, updated_at, (pdf_key IS NOT NULL) AS has_file, file_content_type, (image_key IS NOT NULL) AS has_image, file_name, image_key`
+    : await sql`INSERT INTO device_sensi_products (id, title, device_name, description, search_terms, price_inr, is_available, pdf_key, file_content_type, image_key, file_name)
+        VALUES (${id}, ${title}, ${deviceName}, ${description}, ${searchTerms}, ${input.priceInr}, ${input.isAvailable}, ${pdfKey}, ${fileContentType}, ${imageKey}, ${pdfKey?.split('/').pop() ?? null})
+        RETURNING id, title, description, device_name, search_terms, price_inr, is_available, updated_at, (pdf_key IS NOT NULL) AS has_file, file_content_type, (image_key IS NOT NULL) AS has_image, file_name, image_key`
   return saved ? { ...saved, price_inr: Number(saved.price_inr), image_url: saved.image_key ? `/api/device-sensi/${encodeURIComponent(String(saved.id))}/image?v=${encodeURIComponent(String(new Date(saved.updated_at).getTime()))}` : '' } : null
 }
 

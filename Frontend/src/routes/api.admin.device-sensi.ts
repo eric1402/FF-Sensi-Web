@@ -20,7 +20,8 @@ export const Route = createFileRoute('/api/admin/device-sensi')({
         const product = await saveDeviceSensiProduct({
           id: body.id, title: body.title, deviceName: body.deviceName, description: body.description,
           searchTerms: body.searchTerms, priceInr: body.priceInr, isAvailable: body.isAvailable,
-          ...(typeof body.pdfKey === 'string' ? { pdfKey: body.pdfKey } : {}),
+          ...(typeof body.fileKey === 'string' ? { fileKey: body.fileKey } : typeof body.pdfKey === 'string' ? { fileKey: body.pdfKey } : {}),
+          ...(typeof body.fileContentType === 'string' ? { fileContentType: body.fileContentType } : {}),
           ...(typeof body.imageKey === 'string' ? { imageKey: body.imageKey } : {}),
         })
         return Response.json({ product }, { headers: { 'cache-control': 'no-store' } })

@@ -110,11 +110,15 @@ try {
   await uploadSpecialSensiChunk(deviceImageTicket.sessionId, 1, sampleSpecialImage)
   const deviceImageKey = await finishSpecialSensiUpload({ sessionId: deviceImageTicket.sessionId, asset: 'image', contentType: 'image/png', size: sampleSpecialImage.byteLength, productId: deviceId })
   temporaryProductFiles.push({ productId: deviceId, key: deviceImageKey, kind: 'image' })
+  const deviceDownloadImageTicket = await createSpecialSensiUpload({ asset: 'image', contentType: 'image/png', size: sampleSpecialImage.byteLength })
+  await uploadSpecialSensiChunk(deviceDownloadImageTicket.sessionId, 1, sampleSpecialImage)
+  const deviceDownloadImageKey = await finishSpecialSensiUpload({ sessionId: deviceDownloadImageTicket.sessionId, asset: 'image', contentType: 'image/png', size: sampleSpecialImage.byteLength, productId: deviceId })
+  temporaryProductFiles.push({ productId: deviceId, key: deviceDownloadImageKey, kind: 'image' })
   const deviceProduct = await saveDeviceSensiProduct({ id: deviceId, title: 'Verification Redmi Note Guide', deviceName: 'Redmi Note 13 Pro',
-    description: 'Temporary device search and PDF order verification.', searchTerms: 'redmi note xiaomi 6gb', priceInr: 0, isAvailable: true, pdfKey: devicePdfKey, imageKey: deviceImageKey })
+    description: 'Temporary device search and downloadable image order verification.', searchTerms: 'redmi note xiaomi 6gb', priceInr: 0, isAvailable: true, fileKey: deviceDownloadImageKey, fileContentType: 'image/png', imageKey: deviceImageKey })
   temporaryDeviceSensiIds.push(deviceId)
   const [deviceAdminList, devicePublicList] = await Promise.all([getDeviceSensiProducts(true), getDeviceSensiProducts()])
-  if (!deviceProduct?.has_pdf || !deviceProduct?.has_image || !deviceAdminList.some((item) => item.id === deviceId)
+  if (!deviceProduct?.has_file || deviceProduct.file_content_type !== 'image/png' || !deviceProduct?.has_image || !deviceAdminList.some((item) => item.id === deviceId)
     || !devicePublicList.some((item) => item.id === deviceId && String(item.search_terms).includes('xiaomi'))) {
     throw new Error('Device Sensi card, search metadata, image, PDF, or visibility did not save correctly')
   }
@@ -123,7 +127,7 @@ try {
   if (deviceImage.contentType !== 'image/png' || deviceImageBytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
     throw new Error('Device Sensi thumbnail did not stream correctly')
   }
-  console.log('PASS Device Sensi catalog: separate searchable device PDF, thumbnail, price, and live state saved in Neon.')
+  console.log('PASS Device Sensi catalog: separate searchable device image download, thumbnail, price, and live state saved in Neon.')
 
   const { getProductPdfStream, isBrazilianPdfAvailable } = await import('../src/server/storage.ts')
   const pdfAvailable = await isBrazilianPdfAvailable()
@@ -184,7 +188,13 @@ try {
   const deviceBytes = Buffer.from(await deviceDownload.arrayBuffer())
   if (deviceDownload.status !== 200 || !deviceDownload.headers.get('content-disposition')?.includes('redmi-note-sensi.pdf')
     || !deviceBytes.equals(devicePdf)) throw new Error('Device Sensi order did not deliver its matching PDF')
-  console.log('PASS Device Sensi order: test customer order downloaded its matching PDF through the normal delivery route.')
+  await sql`UPDATE sensi_orders SET pdf_key = ${deviceDownloadImageKey}, file_content_type = 'image/png', file_name = 'redmi-note-sensi.png' WHERE id = ${order.id}`
+  const deviceImageDownload = await downloadResponse(order.id, order.accessToken)
+  const deviceDownloadImageBytes = Buffer.from(await deviceImageDownload.arrayBuffer())
+  if (deviceImageDownload.status !== 200 || deviceImageDownload.headers.get('content-type') !== 'image/png'
+    || !deviceImageDownload.headers.get('content-disposition')?.includes('redmi-note-sensi.png')
+    || !deviceDownloadImageBytes.equals(sampleSpecialImage)) throw new Error('Device Sensi order did not deliver its matching image')
+  console.log('PASS Device Sensi order: customer delivery streamed both the PDF and image attachments through the same approved download route.')
   const sampleApk = Buffer.from('504b03040000000000000000', 'hex')
   const apkType = 'application/vnd.android.package-archive'
   const apkTicket = await createSpecialSensiUpload({ asset: 'apk', contentType: apkType, size: sampleApk.length })
