@@ -350,6 +350,10 @@ interface AdminDeviceSensi {
   price_inr: number; is_available: boolean; has_file: boolean; file_content_type?: string | null; has_image: boolean; file_name?: string | null; image_url: string
 }
 
+function createDeviceSensiId() {
+  return `device-sensi-${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`
+}
+
 function DeviceSensiEditor({ token }: { token: string }) {
   const [products, setProducts] = useState<AdminDeviceSensi[]>([])
   const [selectedId, setSelectedId] = useState('')
@@ -386,7 +390,7 @@ function DeviceSensiEditor({ token }: { token: string }) {
     setPrice(String(product.price_inr)); setAvailable(product.is_available); setDownloadFile(null); setThumbnail(null); setMessage('')
   }
   const add = () => {
-    setSelectedId(''); setDraftId(`device-sensi-${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`)
+    setSelectedId(''); setDraftId(createDeviceSensiId())
     setDeviceBrand(''); setDeviceName(''); setPrice('0')
     setAvailable(false); setDownloadFile(null); setThumbnail(null); setMessage('Enter the device and model, then upload the private download and a separate safe card thumbnail.')
   }
@@ -420,8 +424,7 @@ function DeviceSensiEditor({ token }: { token: string }) {
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setMessage('')
     try {
-      const id = draftId || selectedId
-      if (!id) throw new Error('Add or select a device guide first')
+      const id = draftId || selectedId || createDeviceSensiId()
       const fullDeviceName = [deviceBrand.trim(), deviceName.trim()].filter(Boolean).join(' ')
       if (fullDeviceName.length < 2) throw new Error('Enter the device name and model')
       let fileKey: string | undefined
